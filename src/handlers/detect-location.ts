@@ -19,24 +19,25 @@
  * - Memory: 512MB (for DB in memory)
  */
 
-import { Reader, CityResponse } from '@maxmind/geoip2-node';
+import { Reader, ReaderModel } from '@maxmind/geoip2-node';
+import * as models from '@maxmind/geoip2-node';
 import type { LambdaEvent, LambdaResponse } from '../lib/types';
 import { getJsonHeaders } from '../lib/cors';
 
 /**
  * MaxMind GeoLite2 Reader (singleton for Lambda container reuse)
  */
-let reader: Reader | null = null;
+let reader: ReaderModel | null = null;
 
 /**
  * Get or initialize MaxMind reader
  * Lambda Layer path: /opt/nodejs/GeoLite2-City.mmdb
  */
-function getReader(): Reader {
+async function getReader(): Promise<ReaderModel> {
   if (!reader) {
     try {
       // Lambda Layer path
-      reader = Reader.openSync('/opt/nodejs/GeoLite2-City.mmdb');
+      reader = await Reader.open('/opt/nodejs/GeoLite2-City.mmdb');
       console.log('✅ [MaxMind] Database loaded successfully');
     } catch (error) {
       console.error('❌ [MaxMind] Failed to load database:', error);
@@ -81,7 +82,7 @@ function getClientIp(event: LambdaEvent): string {
  * Format MaxMind response to standard location format
  * Privacy-compliant: only city + postal code (no street/number)
  */
-function formatLocation(response: CityResponse, clientIp: string) {
+function formatLocation(response: models.City, clientIp: string) {
   return {
     ip: clientIp,
     city: response.city?.names?.en || response.city?.names?.es || null,
@@ -122,7 +123,7 @@ export async function handler(event: LambdaEvent): Promise<LambdaResponse> {
     console.log(`🌍 [Detect Location] IP: ${clientIp}`);
 
     // Query MaxMind DB
-    const reader = getReader();
+    const reader = await getReader();
     const response = reader.city(clientIp);
 
     // Format response (privacy-compliant)

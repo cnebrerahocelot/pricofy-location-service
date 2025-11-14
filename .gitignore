@@ -20,6 +20,11 @@ layers/GeoLite2-City.mmdb
 *.mmdb
 *.tar.gz
 
+# GeoNames (downloaded files, not the generated JSON)
+scripts/ES.txt
+scripts/ES.zip
+scripts/readme.txt
+
 # Tests
 coverage/
 

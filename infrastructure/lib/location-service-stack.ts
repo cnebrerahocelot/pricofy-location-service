@@ -11,11 +11,13 @@ export interface LocationServiceStackProps extends cdk.StackProps {
 /**
  * Pricofy Location Service Stack
  * 
- * Provides two Lambda functions:
+ * Provides four Lambda functions:
  * 1. detect-location: IP → city/country/coords (MaxMind)
- * 2. geocode: text → coords (Nominatim)
+ * 2. geocode: text → coords (Nominatim) - DEPRECATED, usar geocode-by-postal
+ * 3. geocode-by-postal: CP/municipio → coords (BD estática)
+ * 4. reverse-geocode: GPS coords → CP más cercano (BD estática)
  * 
- * Both functions are PRIVATE (no Function URLs, no API Gateway).
+ * All functions are PRIVATE (no Function URLs, no API Gateway).
  * Only invokable by pricofy-api via IAM role.
  * 
  * Security:
@@ -26,6 +28,8 @@ export interface LocationServiceStackProps extends cdk.StackProps {
 export class LocationServiceStack extends cdk.Stack {
   public readonly detectLocationFunction: lambda.Function;
   public readonly geocodeFunction: lambda.Function;
+  public readonly geocodeByPostalFunction: lambda.Function;
+  public readonly reverseGeocodeFunction: lambda.Function;
 
   constructor(scope: Construct, id: string, props: LocationServiceStackProps) {
     super(scope, id, props);
@@ -66,7 +70,7 @@ export class LocationServiceStack extends cdk.Stack {
     });
 
     // ===========================================
-    // Lambda: geocode (Nominatim)
+    // Lambda: geocode (Nominatim) - DEPRECATED
     // ===========================================
     
     this.geocodeFunction = new nodejs.NodejsFunction(this, 'GeocodeFunction', {
@@ -78,11 +82,59 @@ export class LocationServiceStack extends cdk.Stack {
       environment: {
         ENVIRONMENT: props.environment,
       },
-      description: 'Geocode text location to coordinates using Nominatim',
+      description: 'Geocode text location to coordinates using Nominatim (DEPRECATED)',
       functionName: `pricofy-location-geocode-${props.environment}`,
       bundling: {
         minify: true,
         sourceMap: true,
+      },
+    });
+
+    // ===========================================
+    // Lambda: geocode-by-postal (BD estática)
+    // ===========================================
+    
+    this.geocodeByPostalFunction = new nodejs.NodejsFunction(this, 'GeocodeByPostalFunction', {
+      entry: path.join(__dirname, '../../src/handlers/geocode-by-postal.ts'),
+      handler: 'handler',
+      runtime: lambda.Runtime.NODEJS_20_X,
+      timeout: cdk.Duration.seconds(5),
+      memorySize: 512, // Need memory for 5MB JSON
+      environment: {
+        ENVIRONMENT: props.environment,
+      },
+      description: 'Geocode Spanish postal code to coordinates (static DB, unlimited)',
+      functionName: `pricofy-geocode-by-postal-${props.environment}`,
+      bundling: {
+        minify: true,
+        sourceMap: true,
+        loader: {
+          '.json': 'json', // Bundle JSON file
+        },
+      },
+    });
+
+    // ===========================================
+    // Lambda: reverse-geocode (BD estática Haversine)
+    // ===========================================
+    
+    this.reverseGeocodeFunction = new nodejs.NodejsFunction(this, 'ReverseGeocodeFunction', {
+      entry: path.join(__dirname, '../../src/handlers/reverse-geocode.ts'),
+      handler: 'handler',
+      runtime: lambda.Runtime.NODEJS_20_X,
+      timeout: cdk.Duration.seconds(5),
+      memorySize: 512, // Need memory for 5MB JSON + Haversine calculations
+      environment: {
+        ENVIRONMENT: props.environment,
+      },
+      description: 'Reverse geocode GPS coords to nearest postal code (static DB)',
+      functionName: `pricofy-reverse-geocode-${props.environment}`,
+      bundling: {
+        minify: true,
+        sourceMap: true,
+        loader: {
+          '.json': 'json', // Bundle JSON file
+        },
       },
     });
 
@@ -112,6 +164,30 @@ export class LocationServiceStack extends cdk.Stack {
       value: this.geocodeFunction.functionName,
       exportName: `Pricofy-GeocodeName-${props.environment}`,
       description: 'Name of geocode Lambda function',
+    });
+
+    new cdk.CfnOutput(this, 'GeocodeByPostalArn', {
+      value: this.geocodeByPostalFunction.functionArn,
+      exportName: `Pricofy-GeocodeByPostalArn-${props.environment}`,
+      description: 'ARN of geocode-by-postal Lambda function',
+    });
+
+    new cdk.CfnOutput(this, 'GeocodeByPostalName', {
+      value: this.geocodeByPostalFunction.functionName,
+      exportName: `Pricofy-GeocodeByPostalName-${props.environment}`,
+      description: 'Name of geocode-by-postal Lambda function',
+    });
+
+    new cdk.CfnOutput(this, 'ReverseGeocodeArn', {
+      value: this.reverseGeocodeFunction.functionArn,
+      exportName: `Pricofy-ReverseGeocodeArn-${props.environment}`,
+      description: 'ARN of reverse-geocode Lambda function',
+    });
+
+    new cdk.CfnOutput(this, 'ReverseGeocodeName', {
+      value: this.reverseGeocodeFunction.functionName,
+      exportName: `Pricofy-ReverseGeocodeName-${props.environment}`,
+      description: 'Name of reverse-geocode Lambda function',
     });
 
     // ===========================================

@@ -94,8 +94,8 @@ async function downloadMaxMindDB(licenseKey: string, tmpDir: string): Promise<st
     const writer = fs.createWriteStream(tarPath);
     response.data.pipe(writer);
 
-    await new Promise((resolve, reject) => {
-      writer.on('finish', resolve);
+    await new Promise<void>((resolve, reject) => {
+      writer.on('finish', () => resolve());
       writer.on('error', reject);
     });
 

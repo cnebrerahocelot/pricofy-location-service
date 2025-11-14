@@ -28,7 +28,7 @@ interface GeocodeResponse {
   coords?: {
     lat: number;
     lon: number;
-  };
+  } | null;
   displayName?: string;
   error?: string;
 }
