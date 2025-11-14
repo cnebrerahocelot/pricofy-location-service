@@ -1,0 +1,141 @@
+name: Deploy Location Service
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy-dev:
+    name: Deploy to DEV
+    runs-on: ubuntu-latest
+    environment: dev
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          cd infrastructure && npm ci
+
+      - name: Build TypeScript
+        run: npm run build
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::815539057310:role/GitHubActionsDeployRole
+          aws-region: eu-west-1
+
+      - name: Check MaxMind Layer exists
+        id: check-layer
+        run: |
+          LAYER_ARN=$(aws cloudformation describe-stacks \
+            --stack-name PricofyLocationLayerStack-dev \
+            --query 'Stacks[0].Outputs[?OutputKey==`MaxMindLayerArn`].OutputValue' \
+            --output text 2>/dev/null || echo "")
+          
+          if [ -z "$LAYER_ARN" ]; then
+            echo "layer_exists=false" >> $GITHUB_OUTPUT
+            echo "⚠️  MaxMind Layer not found. You need to create it manually first."
+            echo "See: layers/create-maxmind-layer.sh"
+          else
+            echo "layer_exists=true" >> $GITHUB_OUTPUT
+            echo "✅ MaxMind Layer found: $LAYER_ARN"
+          fi
+
+      - name: Deploy CDK Stack (Service only)
+        if: steps.check-layer.outputs.layer_exists == 'true'
+        run: |
+          cd infrastructure
+          npx cdk deploy PricofyLocationServiceStack-dev \
+            --require-approval never \
+            --context environment=dev
+
+      - name: Fail if Layer missing
+        if: steps.check-layer.outputs.layer_exists == 'false'
+        run: |
+          echo "❌ Deployment failed: MaxMind Layer not found"
+          echo ""
+          echo "First-time setup required:"
+          echo "1. Download GeoLite2-City.mmdb from MaxMind"
+          echo "2. Run: cd layers && ./create-maxmind-layer.sh /path/to/GeoLite2-City.mmdb"
+          echo "3. Deploy Layer: cd infrastructure && npx cdk deploy PricofyLocationLayerStack-dev"
+          echo "4. Re-run this workflow"
+          exit 1
+
+  deploy-prod:
+    name: Deploy to PROD
+    runs-on: ubuntu-latest
+    environment: prod
+    needs: deploy-dev
+    if: github.ref == 'refs/heads/main'
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          cd infrastructure && npm ci
+
+      - name: Build TypeScript
+        run: npm run build
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::815539057310:role/GitHubActionsDeployRole
+          aws-region: eu-west-1
+
+      - name: Check MaxMind Layer exists
+        id: check-layer
+        run: |
+          LAYER_ARN=$(aws cloudformation describe-stacks \
+            --stack-name PricofyLocationLayerStack-prod \
+            --query 'Stacks[0].Outputs[?OutputKey==`MaxMindLayerArn`].OutputValue' \
+            --output text 2>/dev/null || echo "")
+          
+          if [ -z "$LAYER_ARN" ]; then
+            echo "layer_exists=false" >> $GITHUB_OUTPUT
+            echo "⚠️  MaxMind Layer not found in PROD"
+          else
+            echo "layer_exists=true" >> $GITHUB_OUTPUT
+            echo "✅ MaxMind Layer found: $LAYER_ARN"
+          fi
+
+      - name: Deploy CDK Stack (Service only)
+        if: steps.check-layer.outputs.layer_exists == 'true'
+        run: |
+          cd infrastructure
+          npx cdk deploy PricofyLocationServiceStack-prod \
+            --require-approval never \
+            --context environment=prod
+
+      - name: Fail if Layer missing
+        if: steps.check-layer.outputs.layer_exists == 'false'
+        run: |
+          echo "❌ Deployment failed: MaxMind Layer not found in PROD"
+          echo "Deploy Layer manually first"
+          exit 1
+

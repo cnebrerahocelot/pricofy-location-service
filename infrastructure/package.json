@@ -1,0 +1,30 @@
+{
+  "name": "pricofy-location-service-infrastructure",
+  "version": "1.0.0",
+  "description": "CDK infrastructure for Pricofy Location Service",
+  "scripts": {
+    "build": "tsc",
+    "watch": "tsc -w",
+    "cdk": "cdk",
+    "bootstrap": "cdk bootstrap",
+    "deploy:dev": "cdk deploy --all --context environment=dev --profile pricofy-dev --require-approval never",
+    "deploy:prod": "cdk deploy --all --context environment=prod --profile pricofy-prod --require-approval never",
+    "destroy:dev": "cdk destroy --all --context environment=dev --profile pricofy-dev --force",
+    "diff:dev": "cdk diff --all --context environment=dev --profile pricofy-dev",
+    "synth:dev": "cdk synth --all --context environment=dev",
+    "trigger-update:dev": "aws lambda invoke --function-name pricofy-maxmind-updater-dev --profile pricofy-dev response.json && cat response.json",
+    "trigger-update:prod": "aws lambda invoke --function-name pricofy-maxmind-updater-prod --profile pricofy-prod response.json && cat response.json"
+  },
+  "devDependencies": {
+    "@types/node": "^20.10.6",
+    "aws-cdk": "^2.117.0",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.3.3"
+  },
+  "dependencies": {
+    "aws-cdk-lib": "^2.117.0",
+    "constructs": "^10.3.0",
+    "source-map-support": "^0.5.21"
+  }
+}
+
