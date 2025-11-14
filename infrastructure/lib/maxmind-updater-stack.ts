@@ -83,6 +83,7 @@ export class MaxMindUpdaterStack extends cdk.Stack {
     updaterFunction.addToRolePolicy(new iam.PolicyStatement({
       actions: [
         'lambda:PublishLayerVersion',
+        'lambda:ListLayerVersions', // For smart detection
         'lambda:DeleteLayerVersion', // For cleanup old versions
       ],
       resources: [

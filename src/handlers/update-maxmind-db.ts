@@ -1,16 +1,23 @@
 /**
  * Update MaxMind DB Handler
  * 
- * Scheduled Lambda (weekly via EventBridge) that:
+ * Smart Lambda that handles both initial setup and updates:
  * 1. Downloads latest GeoLite2-City from MaxMind
- * 2. Creates new Lambda Layer version
- * 3. Updates detect-location function to use new Layer
+ * 2. Creates OR updates Lambda Layer (auto-detects if exists)
+ * 3. Updates detect-location function to use Layer (if function exists)
+ * 
+ * Features:
+ * - Self-sufficient: No manual setup required (bash script optional)
+ * - Idempotent: Safe to run multiple times
+ * - Smart detection: Creates Layer if missing, updates if exists
  * 
  * Requires:
  * - MAXMIND_LICENSE_KEY env var (from SSM Parameter Store)
- * - IAM permissions: lambda:PublishLayerVersion, lambda:UpdateFunctionConfiguration
+ * - IAM permissions: lambda:PublishLayerVersion, lambda:UpdateFunctionConfiguration, lambda:ListLayerVersions
  * 
- * Trigger: EventBridge scheduled rule (weekly - every Wednesday at 3am UTC)
+ * Triggers:
+ * - EventBridge scheduled rule (weekly - every Wednesday at 3am UTC)
+ * - Manual invoke (first-time setup or on-demand update)
  */
 
 import { 
@@ -18,6 +25,8 @@ import {
   PublishLayerVersionCommand,
   UpdateFunctionConfigurationCommand,
   GetFunctionCommand,
+  ListLayerVersionsCommand,
+  ResourceNotFoundException,
 } from '@aws-sdk/client-lambda';
 import { SSMClient, GetParameterCommand } from '@aws-sdk/client-ssm';
 import axios from 'axios';
@@ -40,7 +49,8 @@ interface UpdateResult {
   success: boolean;
   message: string;
   layerVersion?: number;
-  oldLayerVersion?: number;
+  oldLayerVersion?: number | null;
+  isInitialSetup?: boolean;
   error?: string;
 }
 
@@ -175,22 +185,53 @@ async function publishNewLayerVersion(zipPath: string): Promise<number> {
 }
 
 /**
- * Update function to use new Layer version
+ * Check if Layer already exists
+ * Returns latest version number or null if doesn't exist
  */
-async function updateFunctionLayer(newLayerVersion: number): Promise<number> {
+async function getLatestLayerVersion(): Promise<number | null> {
+  try {
+    const response = await lambda.send(new ListLayerVersionsCommand({
+      LayerName: LAYER_NAME,
+      MaxItems: 1, // Only need latest
+    }));
+
+    if (response.LayerVersions && response.LayerVersions.length > 0) {
+      const latestVersion = response.LayerVersions[0].Version || 0;
+      console.log(`✅ Layer exists, latest version: ${latestVersion}`);
+      return latestVersion;
+    }
+
+    console.log(`ℹ️  Layer does not exist yet (initial setup)`);
+    return null;
+
+  } catch (error: any) {
+    if (error.name === 'ResourceNotFoundException') {
+      console.log(`ℹ️  Layer does not exist yet (initial setup)`);
+      return null;
+    }
+    console.error('❌ Error checking Layer existence:', error);
+    throw error;
+  }
+}
+
+/**
+ * Update function to use new Layer version
+ * Smart: Skips if function doesn't exist yet (initial CDK deployment)
+ */
+async function updateFunctionLayer(newLayerVersion: number): Promise<number | null> {
   console.log(`🔄 Updating function ${FUNCTION_NAME} to use Layer v${newLayerVersion}...`);
 
   try {
-    // Get current function config
+    // Check if function exists
     const currentConfig = await lambda.send(new GetFunctionCommand({
       FunctionName: FUNCTION_NAME,
     }));
 
     const currentLayers = currentConfig.Configuration?.Layers || [];
     const oldLayerArn = currentLayers.find(l => l.Arn?.includes(LAYER_NAME))?.Arn;
-    const oldVersion = oldLayerArn ? parseInt(oldLayerArn.split(':').pop() || '0') : 0;
+    const oldVersion = oldLayerArn ? parseInt(oldLayerArn.split(':').pop() || '0') : null;
 
-    console.log(`   Current Layer version: ${oldVersion}`);
+    console.log(`   Current Layer version: ${oldVersion || 'none'}`);
 
     // Build new Layer ARN with new version
     const newLayerArn = oldLayerArn
@@ -209,7 +250,12 @@ async function updateFunctionLayer(newLayerVersion: number): Promise<number> {
     console.log(`✅ Function updated to Layer v${newLayerVersion}`);
     return oldVersion;
 
-  } catch (error) {
+  } catch (error: any) {
+    if (error.name === 'ResourceNotFoundException') {
+      console.log(`ℹ️  Function ${FUNCTION_NAME} does not exist yet (will be created by CDK)`);
+      console.log(`   Layer is ready for CDK to reference`);
+      return null;
+    }
     console.error('❌ Error updating function:', error);
     throw error;
   }
@@ -229,6 +275,16 @@ export async function handler(): Promise<UpdateResult> {
   fs.mkdirSync(tmpDir, { recursive: true });
 
   try {
+    // 0. Check if this is initial setup or update
+    const existingLayerVersion = await getLatestLayerVersion();
+    const isInitialSetup = existingLayerVersion === null;
+
+    if (isInitialSetup) {
+      console.log('🆕 [MaxMind DB Setup] Initial setup detected');
+    } else {
+      console.log(`🔄 [MaxMind DB Update] Updating from Layer v${existingLayerVersion}`);
+    }
+
     // 1. Get MaxMind license key from SSM
     const licenseKey = await getMaxMindLicenseKey();
 
@@ -238,22 +294,31 @@ export async function handler(): Promise<UpdateResult> {
     // 3. Create Layer zip
     const zipPath = await createLayerZip(mmdbPath, tmpDir);
 
-    // 4. Publish new Layer version
+    // 4. Publish new Layer version (works for initial setup AND updates)
     const newLayerVersion = await publishNewLayerVersion(zipPath);
 
-    // 5. Update function to use new Layer
+    // 5. Update function to use new Layer (skip if function doesn't exist yet)
     const oldLayerVersion = await updateFunctionLayer(newLayerVersion);
 
     const result: UpdateResult = {
       success: true,
-      message: `Successfully updated MaxMind DB from Layer v${oldLayerVersion} to v${newLayerVersion}`,
+      message: isInitialSetup
+        ? `Successfully created initial MaxMind DB Layer v${newLayerVersion}`
+        : `Successfully updated MaxMind DB from Layer v${oldLayerVersion} to v${newLayerVersion}`,
       layerVersion: newLayerVersion,
       oldLayerVersion,
+      isInitialSetup,
     };
 
-    console.log('✅ [MaxMind DB Update] Complete!');
-    console.log(`   Old Layer version: ${oldLayerVersion}`);
+    console.log(`✅ [MaxMind DB ${isInitialSetup ? 'Setup' : 'Update'}] Complete!`);
+    if (!isInitialSetup) {
+      console.log(`   Old Layer version: ${oldLayerVersion}`);
+    }
     console.log(`   New Layer version: ${newLayerVersion}`);
+    
+    if (isInitialSetup) {
+      console.log('ℹ️  Next step: Deploy LocationServiceStack to create functions');
+    }
 
     return result;
 
