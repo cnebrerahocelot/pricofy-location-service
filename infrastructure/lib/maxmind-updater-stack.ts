@@ -76,6 +76,7 @@ export class MaxMindUpdaterStack extends cdk.Stack {
         minify: true,
         sourceMap: true,
         externalModules: [],
+        projectRoot: path.join(__dirname, '../..'), // Mount repo root for access to src/
       },
     });
 

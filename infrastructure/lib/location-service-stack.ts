@@ -74,6 +74,7 @@ export class LocationServiceStack extends cdk.Stack {
         externalModules: [
           '@maxmind/geoip2-node', // Provided by Layer
         ],
+        projectRoot: path.join(__dirname, '../..'), // Mount repo root for access to src/
       },
     });
 
@@ -95,6 +96,7 @@ export class LocationServiceStack extends cdk.Stack {
       bundling: {
         minify: true,
         sourceMap: true,
+        projectRoot: path.join(__dirname, '../..'), // Mount repo root for access to src/
       },
     });
 
@@ -119,6 +121,7 @@ export class LocationServiceStack extends cdk.Stack {
         loader: {
           '.json': 'json', // Bundle JSON file
         },
+        projectRoot: path.join(__dirname, '../..'), // Mount repo root for access to src/
       },
     });
 
@@ -143,6 +146,7 @@ export class LocationServiceStack extends cdk.Stack {
         loader: {
           '.json': 'json', // Bundle JSON file
         },
+        projectRoot: path.join(__dirname, '../..'), // Mount repo root for access to src/
       },
     });
 
