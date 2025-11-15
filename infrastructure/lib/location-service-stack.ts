@@ -1,6 +1,5 @@
 import * as cdk from 'aws-cdk-lib';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
-import * as nodejs from 'aws-cdk-lib/aws-lambda-nodejs';
 import * as path from 'path';
 import { Construct } from 'constructs';
 
@@ -56,9 +55,9 @@ export class LocationServiceStack extends cdk.Stack {
     // Lambda: detect-location (MaxMind)
     // ===========================================
     
-    this.detectLocationFunction = new nodejs.NodejsFunction(this, 'DetectLocationFunction', {
-      entry: path.join(__dirname, '../src/handlers/detect-location.ts'),
-      handler: 'handler',
+    this.detectLocationFunction = new lambda.Function(this, 'DetectLocationFunction', {
+      code: lambda.Code.fromAsset(path.join(__dirname, '../../dist/handlers')),
+      handler: 'detect-location.handler',
       runtime: lambda.Runtime.NODEJS_20_X,
       timeout: cdk.Duration.seconds(10),
       memorySize: 512, // Needs more memory for MaxMind DB
@@ -68,22 +67,15 @@ export class LocationServiceStack extends cdk.Stack {
       },
       description: 'Detect user location from IP using MaxMind GeoLite2',
       functionName: `pricofy-location-detect-${props.environment}`,
-      bundling: {
-        minify: true,
-        sourceMap: true,
-        externalModules: [
-          '@maxmind/geoip2-node', // Provided by Layer
-        ],
-      },
     });
 
     // ===========================================
     // Lambda: geocode (Nominatim) - DEPRECATED
     // ===========================================
     
-    this.geocodeFunction = new nodejs.NodejsFunction(this, 'GeocodeFunction', {
-      entry: path.join(__dirname, '../src/handlers/geocode.ts'),
-      handler: 'handler',
+    this.geocodeFunction = new lambda.Function(this, 'GeocodeFunction', {
+      code: lambda.Code.fromAsset(path.join(__dirname, '../../dist/handlers')),
+      handler: 'geocode.handler',
       runtime: lambda.Runtime.NODEJS_20_X,
       timeout: cdk.Duration.seconds(15),
       memorySize: 256,
@@ -92,19 +84,15 @@ export class LocationServiceStack extends cdk.Stack {
       },
       description: 'Geocode text location to coordinates using Nominatim (DEPRECATED)',
       functionName: `pricofy-location-geocode-${props.environment}`,
-      bundling: {
-        minify: true,
-        sourceMap: true,
-      },
     });
 
     // ===========================================
     // Lambda: geocode-by-postal (BD estática)
     // ===========================================
     
-    this.geocodeByPostalFunction = new nodejs.NodejsFunction(this, 'GeocodeByPostalFunction', {
-      entry: path.join(__dirname, '../src/handlers/geocode-by-postal.ts'),
-      handler: 'handler',
+    this.geocodeByPostalFunction = new lambda.Function(this, 'GeocodeByPostalFunction', {
+      code: lambda.Code.fromAsset(path.join(__dirname, '../../dist/handlers')),
+      handler: 'geocode-by-postal.handler',
       runtime: lambda.Runtime.NODEJS_20_X,
       timeout: cdk.Duration.seconds(5),
       memorySize: 512, // Need memory for 5MB JSON
@@ -113,22 +101,15 @@ export class LocationServiceStack extends cdk.Stack {
       },
       description: 'Geocode Spanish postal code to coordinates (static DB, unlimited)',
       functionName: `pricofy-geocode-by-postal-${props.environment}`,
-      bundling: {
-        minify: true,
-        sourceMap: true,
-        loader: {
-          '.json': 'json', // Bundle JSON file
-        },
-      },
     });
 
     // ===========================================
     // Lambda: reverse-geocode (BD estática Haversine)
     // ===========================================
     
-    this.reverseGeocodeFunction = new nodejs.NodejsFunction(this, 'ReverseGeocodeFunction', {
-      entry: path.join(__dirname, '../src/handlers/reverse-geocode.ts'),
-      handler: 'handler',
+    this.reverseGeocodeFunction = new lambda.Function(this, 'ReverseGeocodeFunction', {
+      code: lambda.Code.fromAsset(path.join(__dirname, '../../dist/handlers')),
+      handler: 'reverse-geocode.handler',
       runtime: lambda.Runtime.NODEJS_20_X,
       timeout: cdk.Duration.seconds(5),
       memorySize: 512, // Need memory for 5MB JSON + Haversine calculations
@@ -137,13 +118,6 @@ export class LocationServiceStack extends cdk.Stack {
       },
       description: 'Reverse geocode GPS coords to nearest postal code (static DB)',
       functionName: `pricofy-reverse-geocode-${props.environment}`,
-      bundling: {
-        minify: true,
-        sourceMap: true,
-        loader: {
-          '.json': 'json', // Bundle JSON file
-        },
-      },
     });
 
     // ===========================================

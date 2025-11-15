@@ -1,6 +1,5 @@
 import * as cdk from 'aws-cdk-lib';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
-import * as nodejs from 'aws-cdk-lib/aws-lambda-nodejs';
 import * as events from 'aws-cdk-lib/aws-events';
 import * as targets from 'aws-cdk-lib/aws-events-targets';
 import * as iam from 'aws-cdk-lib/aws-iam';
@@ -58,9 +57,9 @@ export class MaxMindUpdaterStack extends cdk.Stack {
     // Lambda: Update MaxMind DB
     // ========================================
     
-    const updaterFunction = new nodejs.NodejsFunction(this, 'UpdateMaxMindDB', {
-      entry: path.join(__dirname, '../src/handlers/update-maxmind-db.ts'),
-      handler: 'handler',
+    const updaterFunction = new lambda.Function(this, 'UpdateMaxMindDB', {
+      code: lambda.Code.fromAsset(path.join(__dirname, '../../dist/handlers')),
+      handler: 'update-maxmind-db.handler',
       runtime: lambda.Runtime.NODEJS_20_X,
       timeout: cdk.Duration.minutes(5), // Needs time to download ~70MB
       memorySize: 1024, // Needs memory for zip operations
@@ -72,11 +71,6 @@ export class MaxMindUpdaterStack extends cdk.Stack {
       },
       description: 'Auto-updates MaxMind GeoLite2-City database monthly',
       functionName: `pricofy-maxmind-updater-${props.environment}`,
-      bundling: {
-        minify: true,
-        sourceMap: true,
-        externalModules: ['@aws-sdk/*'], // AWS SDK already in Lambda runtime
-      },
     });
 
     // Grant permissions to read MaxMind license key
