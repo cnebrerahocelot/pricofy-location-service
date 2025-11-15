@@ -4,8 +4,9 @@
   "description": "Location detection and geocoding microservice for Pricofy",
   "main": "dist/index.js",
   "scripts": {
-    "build": "npm run clean && npm run build:handlers",
+    "build": "npm run clean && npm run build:handlers && npm run copy:layer-template",
     "build:handlers": "esbuild infrastructure/src/handlers/*.ts --bundle --platform=node --target=node20 --format=cjs --outdir=dist/handlers --minify --sourcemap --external:@aws-sdk/* --external:@maxmind/geoip2-node",
+    "copy:layer-template": "cp -r infrastructure/src/layer-template dist/",
     "watch": "tsc -w",
     "test": "jest",
     "test:watch": "jest --watch",

@@ -36,6 +36,7 @@ import * as os from 'os';
 import * as child_process from 'child_process';
 import { promisify } from 'util';
 import * as tar from 'tar';
+import archiver from 'archiver';
 
 const exec = promisify(child_process.exec);
 
@@ -160,13 +161,50 @@ async function createLayerZip(mmdbPath: string, tmpDir: string): Promise<string>
   fs.copyFileSync(mmdbPath, path.join(nodejsDir, 'GeoLite2-City.mmdb'));
   console.log('✅ Copied .mmdb file');
 
-  // Install @maxmind/geoip2-node
-  console.log('📥 Installing @maxmind/geoip2-node...');
-  await exec(`cd ${nodejsDir} && npm init -y && npm install @maxmind/geoip2-node --save --production`);
+  // Copy pre-packaged node_modules (no npm install needed - Lambda has no internet)
+  console.log('📦 Copying pre-packaged @maxmind/geoip2-node...');
+  const layerTemplateDir = path.join(__dirname, '../layer-template');
+  const nodeModulesDest = path.join(nodejsDir, 'node_modules');
+  
+  // Recursive copy function
+  function copyRecursiveSync(src: string, dest: string) {
+    const exists = fs.existsSync(src);
+    const stats = exists && fs.statSync(src);
+    const isDirectory = exists && stats.isDirectory();
+    
+    if (isDirectory) {
+      fs.mkdirSync(dest, { recursive: true });
+      fs.readdirSync(src).forEach((childItemName) => {
+        copyRecursiveSync(path.join(src, childItemName), path.join(dest, childItemName));
+      });
+    } else {
+      fs.copyFileSync(src, dest);
+    }
+  }
+  
+  // Copy each package from layer-template (they're at root level, not in node_modules/)
+  fs.readdirSync(layerTemplateDir).forEach((item) => {
+    if (item !== '.package-lock.json') {
+      const srcPath = path.join(layerTemplateDir, item);
+      const destPath = path.join(nodeModulesDest, item);
+      copyRecursiveSync(srcPath, destPath);
+    }
+  });
+  console.log('✅ Copied node_modules');
 
-  // Create zip
+  // Create zip using archiver (Lambda doesn't have zip command)
   console.log('🗜️  Creating zip...');
-  await exec(`cd ${layerDir} && zip -r ${zipPath} nodejs/ -q`);
+  await new Promise<void>((resolve, reject) => {
+    const output = fs.createWriteStream(zipPath);
+    const archive = archiver('zip', { zlib: { level: 9 } });
+    
+    output.on('close', () => resolve());
+    archive.on('error', (err: any) => reject(err));
+    
+    archive.pipe(output);
+    archive.directory(nodejsDir, 'nodejs');
+    archive.finalize();
+  });
 
   const stats = fs.statSync(zipPath);
   console.log(`✅ Layer created: ${(stats.size / 1024 / 1024).toFixed(2)} MB`);

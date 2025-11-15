@@ -22,6 +22,7 @@
     "typescript": "^5.3.3"
   },
   "dependencies": {
+    "archiver": "^7.0.1",
     "aws-cdk-lib": "^2.117.0",
     "axios": "^1.6.0",
     "constructs": "^10.3.0",
