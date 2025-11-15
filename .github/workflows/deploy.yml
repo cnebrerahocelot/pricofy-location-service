@@ -58,13 +58,15 @@ jobs:
       - name: Check if initial setup needed
         id: check-setup
         run: |
-          # Check if MaxMind Layer exists (skip update if already setup)
-          if aws lambda list-layer-versions --layer-name pricofy-maxmind-geolite2-dev --max-items 1 2>/dev/null | grep -q "LayerVersions"; then
-            echo "✅ MaxMind Layer already exists (v$(aws lambda list-layer-versions --layer-name pricofy-maxmind-geolite2-dev --max-items 1 --query 'LayerVersions[0].Version' --output text))"
+          # Check if MaxMind Layer exists with at least one version
+          LAYER_VERSION=$(aws lambda list-layer-versions --layer-name pricofy-maxmind-geolite2-dev --max-items 1 --query 'LayerVersions[0].Version' --output text 2>/dev/null || echo "None")
+          
+          if [ "$LAYER_VERSION" != "None" ] && [ -n "$LAYER_VERSION" ]; then
+            echo "✅ MaxMind Layer already exists (v$LAYER_VERSION)"
             echo "ℹ️  EventBridge will update it weekly automatically"
             echo "needs_setup=false" >> $GITHUB_OUTPUT
           else
-            echo "🆕 MaxMind Layer not found - initial setup needed"
+            echo "🆕 MaxMind Layer not found or has no versions - initial setup needed"
             echo "needs_setup=true" >> $GITHUB_OUTPUT
           fi
       
@@ -151,12 +153,15 @@ jobs:
       - name: Check if initial setup needed
         id: check-setup
         run: |
-          if aws lambda list-layer-versions --layer-name pricofy-maxmind-geolite2-prod --max-items 1 2>/dev/null | grep -q "LayerVersions"; then
-            echo "✅ MaxMind Layer already exists (PROD)"
+          # Check if MaxMind Layer exists with at least one version
+          LAYER_VERSION=$(aws lambda list-layer-versions --layer-name pricofy-maxmind-geolite2-prod --max-items 1 --query 'LayerVersions[0].Version' --output text 2>/dev/null || echo "None")
+          
+          if [ "$LAYER_VERSION" != "None" ] && [ -n "$LAYER_VERSION" ]; then
+            echo "✅ MaxMind Layer already exists (v$LAYER_VERSION) (PROD)"
             echo "ℹ️  EventBridge will update it weekly automatically"
             echo "needs_setup=false" >> $GITHUB_OUTPUT
           else
-            echo "🆕 MaxMind Layer not found - initial setup needed (PROD)"
+            echo "🆕 MaxMind Layer not found or has no versions - initial setup needed (PROD)"
             echo "needs_setup=true" >> $GITHUB_OUTPUT
           fi
       
