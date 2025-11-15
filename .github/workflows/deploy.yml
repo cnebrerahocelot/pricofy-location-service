@@ -44,7 +44,7 @@ jobs:
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: arn:aws:iam::815539057310:role/GitHubActionsDeployRole
+          role-to-assume: arn:aws:iam::948976367203:role/GitHubActionsDeployRole
           aws-region: eu-west-1
 
       - name: Check MaxMind Layer exists
@@ -111,7 +111,7 @@ jobs:
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: arn:aws:iam::815539057310:role/GitHubActionsDeployRole
+          role-to-assume: arn:aws:iam::948976367203:role/GitHubActionsDeployRole
           aws-region: eu-west-1
 
       - name: Check MaxMind Layer exists
