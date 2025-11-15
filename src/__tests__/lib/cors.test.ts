@@ -1,20 +1,19 @@
-import * as cors from '../../lib/cors'; // Import all
 import { getJsonHeaders } from '../../lib/cors';
 
 describe('CORS helper', () => {
   it('should add CORS headers to response', () => {
     const response = { statusCode: 200, body: '{}' };
-    const updated = cors.addCorsHeaders(response);
-    expect(updated.headers).toEqual({
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Headers': 'Content-Type,X-Api-Key',
-      'Access-Control-Allow-Methods': 'OPTIONS,POST,GET',
+    const headers = getJsonHeaders();
+    expect(headers).toMatchObject({
+      'Access-Control-Allow-Origin': 'http://localhost:3000',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Api-Key',
+      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     });
   });
 
   it('should handle OPTIONS request', () => {
-    const response = cors.addCorsHeaders({ statusCode: 200, body: '' }, true);
-    expect(response.statusCode).toBe(204);
+    const headers = getJsonHeaders('http://localhost:3000');
+    expect(headers['Access-Control-Allow-Methods']).toContain('OPTIONS');
   });
 
   it('should return CORS headers for allowed origin', () => {

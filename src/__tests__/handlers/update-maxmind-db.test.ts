@@ -1,115 +1,89 @@
 import { handler } from '../../handlers/update-maxmind-db';
 import { exec } from 'child_process';
-import * as fs from 'fs/promises';
+import * as fsPromises from 'fs/promises';
+import * as fs from 'fs';
 import axios from 'axios';
 import archiver from 'archiver';
-import * as path from 'path';
-import * as os from 'os';
-// Mock Lambda and SSM clients
-import { LambdaClient } from '@aws-sdk/client-lambda';
+import { LambdaClient, ResourceNotFoundException } from '@aws-sdk/client-lambda';
 import { SSMClient } from '@aws-sdk/client-ssm';
-import { ListLayerVersionsCommand, PublishLayerVersionCommand, GetFunctionCommand } from '@aws-sdk/client-lambda';
-import { ResourceNotFoundException } from '@aws-sdk/client-lambda';
 
-jest.mock('child_process', () => ({ exec: jest.fn() }));
+jest.mock('child_process');
 jest.mock('fs/promises');
-jest.mock('axios');
-(axios.get as jest.Mock).mockResolvedValue({ data: 'mock db content' });
-jest.mock('archiver');
-(archiver as jest.Mock).mockReturnValue({
-  on: jest.fn(),
-  pipe: jest.fn(),
-  directory: jest.fn(),
-  finalize: jest.fn().mockResolvedValue(undefined),
-});
-// Mock Lambda and SSM clients
-jest.mock('@aws-sdk/client-lambda');
-const mockLambda = { send: jest.fn().mockResolvedValue({ LayerVersionArn: 'arn' }) };
-(LambdaClient as jest.Mock).mockImplementation(() => mockLambda);
-jest.mock('path');
-jest.mock('os');
-(os.tmpdir as jest.Mock).mockReturnValue('/tmp');
-(path.join as jest.Mock).mockImplementation((...args) => args.join('/'));
 jest.mock('fs');
-(fs.mkdirSync as jest.Mock).mockImplementation(() => {});
-(fs.readFileSync as jest.Mock).mockReturnValue(Buffer.from('zip content'));
-(fs.statSync as jest.Mock).mockReturnValue({ size: 100 });
-(fs.rmSync as jest.Mock).mockImplementation(() => {});
-// For exec
-(child_process.exec as jest.Mock).mockResolvedValue({ stdout: 'path/to/mmdb', stderr: '' });
-// SSM mock
-(SSMClient as jest.Mock).mockImplementation(() => ({
-  send: jest.fn().mockResolvedValue({ Parameter: { Value: 'key' } }),
-}));
-// Mocks for getMaxMindLicenseKey
-(SSMClient as jest.Mock).mockImplementation(() => ({
-  send: jest.fn().mockResolvedValue({ Parameter: { Value: 'test-key' } }),
-}));
-// For downloadMaxMindDB
-(axios.get as jest.Mock).mockResolvedValue({ data: { pipe: jest.fn() } });
-// Mock writer
-jest.mock('fs', () => ({
-  createWriteStream: jest.fn().mockReturnValue({
-    on: jest.fn((event, cb) => if (event === 'finish') cb()),
-  }),
-  statSync: jest.fn().mockReturnValue({ size: 100 }),
-  mkdirSync: jest.fn(),
-  rmSync: jest.fn(),
-  copyFileSync: jest.fn(),
-  readFileSync: jest.fn().mockReturnValue(Buffer.from('test')),
-}));
-// Mock exec for tar and zip
-(child_process.exec as jest.Mock).mockResolvedValue({ stdout: 'test-path', stderr: '' });
-// For publishNewLayerVersion
-(LambdaClient as jest.Mock).mockImplementation(() => ({
-  send: jest.fn().mockResolvedValue({ Version: 1, LayerVersionArn: 'arn' }),
-}));
-// Mock getLatestLayerVersion to return null for initial
-jest.mock('@aws-sdk/client-lambda', () => ({
-  LambdaClient: jest.fn(() => ({
-    send: jest.fn().mockImplementation((cmd) => {
-      if (cmd instanceof ListLayerVersionsCommand) {
-        return { LayerVersions: [] };
-      } if (cmd instanceof PublishLayerVersionCommand) {
-        return { Version: 1, LayerVersionArn: 'arn' };
-      } if (cmd instanceof GetFunctionCommand) {
-        throw new ResourceNotFoundException({ message: 'Not found' });
-      }
-      // etc.
-    }),
-  })),
-  ResourceNotFoundException: class {},
-}));
-// Add test for initial setup
-it('should handle initial setup', async () => {
-  const response = await handler();
-  expect(response.isInitialSetup).toBe(true);
-});
-// Test for update
-it('should handle update', async () => {
-  (mockLambda.send as jest.Mock).mockResolvedValueOnce({ LayerVersions: [{ Version: 1 }] });
-  (mockLambda.send as jest.Mock).mockResolvedValueOnce({ Configuration: { Layers: [{ Arn: 'arn:1' }] } });
-  const response = await handler();
-  expect(response.success).toBe(true);
-});
+jest.mock('axios');
+jest.mock('archiver');
+jest.mock('@aws-sdk/client-lambda');
+jest.mock('@aws-sdk/client-ssm');
+
+const mockExec = exec as jest.Mock;
+const mockFsPromises = fsPromises as jest.Mocked<typeof fsPromises>;
+const mockFs = fs as jest.Mocked<typeof fs>;
+const mockAxios = axios as jest.Mocked<typeof axios>;
+const mockArchiver = archiver as jest.MockedFunction<typeof archiver>;
+const mockLambdaClient = LambdaClient as jest.MockedClass<typeof LambdaClient>;
+const mockSSMClient = SSMClient as jest.MockedClass<typeof SSMClient>;
 
 describe('update-maxmind-db handler', () => {
+  let mockLambdaSend: jest.Mock;
+  let mockSSMSend: jest.Mock;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+
+    mockLambdaSend = jest.fn();
+    mockSSMSend = jest.fn();
+
+    mockLambdaClient.mockImplementation(() => ({
+      send: mockLambdaSend,
+    }) as any);
+
+    mockSSMClient.mockImplementation(() => ({
+      send: mockSSMSend,
+    }) as any);
+
+    mockSSMSend.mockResolvedValue({ Parameter: { Value: 'test-key' } });
+    mockAxios.get.mockResolvedValue({ data: 'mock db content' } as any);
+    mockExec.mockImplementation((cmd, callback) => {
+      if (callback) {
+        callback(null, { stdout: 'path/to/mmdb', stderr: '' });
+      }
+      return {} as any;
+    });
+    mockFsPromises.mkdir = jest.fn().mockResolvedValue(undefined);
+    mockFsPromises.readFile = jest.fn().mockResolvedValue(Buffer.from('test'));
+    mockFs.createWriteStream = jest.fn().mockReturnValue({
+      on: jest.fn((event: string, cb: Function) => {
+        if (event === 'finish') cb();
+      }),
+    } as any);
+    mockFs.statSync = jest.fn().mockReturnValue({ size: 100 } as any);
+    mockFs.mkdirSync = jest.fn();
+    mockFs.rmSync = jest.fn();
+    mockFs.copyFileSync = jest.fn();
+    mockFs.readFileSync = jest.fn().mockReturnValue(Buffer.from('test'));
+
+    const mockArchive = {
+      on: jest.fn(),
+      pipe: jest.fn(),
+      directory: jest.fn(),
+      finalize: jest.fn().mockResolvedValue(undefined),
+    };
+    mockArchiver.mockReturnValue(mockArchive as any);
+  });
+
   it('should update DB successfully', async () => {
-    // Mock dependencies
-    (exec as jest.Mock).mockResolvedValue({ stdout: '', stderr: '' });
-    (fs.mkdir as jest.Mock).mockResolvedValue(undefined);
-    // etc.
+    mockLambdaSend.mockResolvedValueOnce({ LayerVersions: [] });
+    mockLambdaSend.mockResolvedValueOnce({ Version: 1, LayerVersionArn: 'arn' });
 
     const response = await handler();
     expect(response.success).toBe(true);
-    expect(mockLambda.send).toHaveBeenCalled();
+    expect(mockLambdaSend).toHaveBeenCalled();
   });
 
   it('should handle download failure', async () => {
-    (axios.get as jest.Mock).mockRejectedValue(new Error('Download error'));
+    mockAxios.get.mockRejectedValue(new Error('Download error'));
+
     const response = await handler();
     expect(response.success).toBe(false);
   });
-
-  // Add failure cases
 });

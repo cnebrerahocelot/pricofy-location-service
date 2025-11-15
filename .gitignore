@@ -7,6 +7,8 @@ dist/
 *.js
 *.d.ts
 *.js.map
+*.tsbuildinfo
+!jest.config.js
 
 # CDK
 infrastructure/cdk.out/
@@ -27,6 +29,8 @@ scripts/readme.txt
 
 # Tests
 coverage/
+.nyc_output/
+*.lcov
 
 # IDEs
 .vscode/
