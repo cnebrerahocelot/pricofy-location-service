@@ -23,9 +23,12 @@ build:
 	@echo "🔨 Building TypeScript..."
 	npm run build
 
-test:
-	@echo "🧪 Running tests..."
+test: ## Run all tests (application + infrastructure)
+	@echo "🧪 Running application tests..."
 	npm test
+	@echo "🧪 Running infrastructure tests..."
+	cd infrastructure && npm test
+	@echo "✅ All tests passed"
 
 lint:
 	@echo "🔍 Running linter..."

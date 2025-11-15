@@ -47,11 +47,11 @@ jobs:
           role-to-assume: arn:aws:iam::948976367203:role/GitHubActionsDeployRole
           aws-region: eu-west-1
 
-      - name: Deploy all CDK Stacks
+      - name: Deploy MaxMind Updater Stack
         run: |
           cd infrastructure
-          # Deploy all stacks (Layer, Service, Updater)
-          npx cdk deploy --all \
+          # Deploy updater Lambda (creates Layer)
+          npx cdk deploy PricofyMaxMindUpdaterStack-dev \
             --require-approval never \
             --context environment=dev
       
@@ -101,6 +101,14 @@ jobs:
             echo "  aws lambda invoke --function-name pricofy-maxmind-updater-dev response.json"
             exit 1
           fi
+      
+      - name: Deploy Location Service Stack
+        run: |
+          cd infrastructure
+          # Deploy service functions (uses Layer created by updater)
+          npx cdk deploy PricofyLocationServiceStack-dev \
+            --require-approval never \
+            --context environment=dev
 
   deploy-prod:
     name: Deploy to PROD
@@ -132,11 +140,11 @@ jobs:
           role-to-assume: arn:aws:iam::948976367203:role/GitHubActionsDeployRole
           aws-region: eu-west-1
 
-      - name: Deploy all CDK Stacks
+      - name: Deploy MaxMind Updater Stack
         run: |
           cd infrastructure
-          # Deploy all stacks (Layer, Service, Updater)
-          npx cdk deploy --all \
+          # Deploy updater Lambda (creates Layer)
+          npx cdk deploy PricofyMaxMindUpdaterStack-prod \
             --require-approval never \
             --context environment=prod
       
@@ -172,4 +180,12 @@ jobs:
             echo "  aws ssm put-parameter --name /pricofy/prod/maxmind-license-key --value 'YOUR_KEY' --type SecureString"
             exit 1
           fi
+      
+      - name: Deploy Location Service Stack
+        run: |
+          cd infrastructure
+          # Deploy service functions (uses Layer created by updater)
+          npx cdk deploy PricofyLocationServiceStack-prod \
+            --require-approval never \
+            --context environment=prod
 

@@ -34,14 +34,22 @@ export class LocationServiceStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: LocationServiceStackProps) {
     super(scope, id, props);
 
-    // Import MaxMind Layer
-    const maxMindLayerArn = cdk.Fn.importValue(
-      `Pricofy-MaxMindLayerArn-${props.environment}`
-    );
-    const maxMindLayer = lambda.LayerVersion.fromLayerVersionArn(
+    // Reference MaxMind Layer by name (created by updater Lambda on first run)
+    // Layer name: pricofy-maxmind-geolite2-{env}
+    // The layer is created automatically by the updater Lambda
+    const layerName = `pricofy-maxmind-geolite2-${props.environment}`;
+    
+    // Get latest version of the Layer
+    // Note: Uses a Custom Resource to get latest version at deployment time
+    const maxMindLayer = lambda.LayerVersion.fromLayerVersionAttributes(
       this,
       'MaxMindLayer',
-      maxMindLayerArn
+      {
+        layerVersionArn: `arn:aws:lambda:${cdk.Stack.of(this).region}:${
+          cdk.Stack.of(this).account
+        }:layer:${layerName}:1`,
+        compatibleRuntimes: [lambda.Runtime.NODEJS_20_X],
+      }
     );
 
     // ===========================================

@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 import 'source-map-support/register';
 import * as cdk from 'aws-cdk-lib';
-import { MaxMindLayerStack } from '../lib/maxmind-layer-stack';
 import { LocationServiceStack } from '../lib/location-service-stack';
 import { MaxMindUpdaterStack } from '../lib/maxmind-updater-stack';
 
@@ -21,31 +20,11 @@ const stackProps = {
 };
 
 // ===========================================
-// MaxMind Layer Stack
+// MaxMind Updater Stack (Creates Layer + Auto-updates)
 // ===========================================
-
-const layerStack = new MaxMindLayerStack(
-  app,
-  `PricofyLocationLayerStack-${environment}`,
-  stackProps
-);
-
-// ===========================================
-// Location Service Stack
-// ===========================================
-
-const serviceStack = new LocationServiceStack(
-  app,
-  `PricofyLocationServiceStack-${environment}`,
-  stackProps
-);
-
-// Ensure Layer is deployed before Service
-serviceStack.addDependency(layerStack);
-
-// ===========================================
-// MaxMind Updater Stack (Auto-update DB)
-// ===========================================
+//
+// This Lambda creates the MaxMind Layer on first run
+// and updates it weekly via EventBridge
 
 const updaterStack = new MaxMindUpdaterStack(
   app,
@@ -53,8 +32,21 @@ const updaterStack = new MaxMindUpdaterStack(
   stackProps
 );
 
-// Ensure Service is deployed before Updater (needs function ARN)
-updaterStack.addDependency(serviceStack);
+// ===========================================
+// Location Service Stack
+// ===========================================
+//
+// Note: The Layer MUST exist before deploying this stack
+// Deploy updaterStack first, then invoke the Lambda to create the Layer
+
+const serviceStack = new LocationServiceStack(
+  app,
+  `PricofyLocationServiceStack-${environment}`,
+  stackProps
+);
+
+// Ensure Updater is deployed before Service (creates Layer)
+serviceStack.addDependency(updaterStack);
 
 app.synth();
 
