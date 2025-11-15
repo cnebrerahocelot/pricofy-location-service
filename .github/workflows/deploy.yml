@@ -57,18 +57,15 @@ jobs:
       
       - name: Configure MaxMind License Key
         run: |
-          # Check if MaxMind license key parameter exists
-          if aws ssm get-parameter --name /pricofy/dev/maxmind-license-key --with-decryption 2>/dev/null > /dev/null; then
-            echo "✅ MaxMind license key already configured"
-          else
-            echo "🔐 Configuring MaxMind license key..."
-            aws ssm put-parameter \
-              --name /pricofy/dev/maxmind-license-key \
-              --value "${{ secrets.MAXMIND_LICENSE_KEY }}" \
-              --type SecureString \
-              --description "MaxMind GeoLite2 license key for IP geolocation"
-            echo "✅ MaxMind license key configured"
-          fi
+          echo "🔐 Configuring MaxMind license key..."
+          # Always update to ensure latest key from GitHub secret
+          aws ssm put-parameter \
+            --name /pricofy/dev/maxmind-license-key \
+            --value "${{ secrets.MAXMIND_LICENSE_KEY }}" \
+            --type SecureString \
+            --description "MaxMind GeoLite2 license key for IP geolocation" \
+            --overwrite
+          echo "✅ MaxMind license key configured"
       
       - name: Check if initial setup needed
         id: check-setup
@@ -167,18 +164,15 @@ jobs:
       
       - name: Configure MaxMind License Key
         run: |
-          # Check if MaxMind license key parameter exists
-          if aws ssm get-parameter --name /pricofy/prod/maxmind-license-key --with-decryption 2>/dev/null > /dev/null; then
-            echo "✅ MaxMind license key already configured (PROD)"
-          else
-            echo "🔐 Configuring MaxMind license key (PROD)..."
-            aws ssm put-parameter \
-              --name /pricofy/prod/maxmind-license-key \
-              --value "${{ secrets.MAXMIND_LICENSE_KEY }}" \
-              --type SecureString \
-              --description "MaxMind GeoLite2 license key for IP geolocation"
-            echo "✅ MaxMind license key configured (PROD)"
-          fi
+          echo "🔐 Configuring MaxMind license key (PROD)..."
+          # Always update to ensure latest key from GitHub secret
+          aws ssm put-parameter \
+            --name /pricofy/prod/maxmind-license-key \
+            --value "${{ secrets.MAXMIND_LICENSE_KEY }}" \
+            --type SecureString \
+            --description "MaxMind GeoLite2 license key for IP geolocation" \
+            --overwrite
+          echo "✅ MaxMind license key configured (PROD)"
       
       - name: Check if initial setup needed
         id: check-setup
