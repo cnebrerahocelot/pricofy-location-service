@@ -35,6 +35,7 @@ import * as path from 'path';
 import * as os from 'os';
 import * as child_process from 'child_process';
 import { promisify } from 'util';
+import * as tar from 'tar';
 
 const exec = promisify(child_process.exec);
 
@@ -102,13 +103,32 @@ async function downloadMaxMindDB(licenseKey: string, tmpDir: string): Promise<st
     const stats = fs.statSync(tarPath);
     console.log(`✅ Downloaded ${(stats.size / 1024 / 1024).toFixed(2)} MB`);
 
-    // Extract tar.gz
+    // Extract tar.gz using Node.js tar package (Lambda doesn't have tar command)
     console.log('📦 Extracting archive...');
-    await exec(`tar -xzf ${tarPath} -C ${tmpDir}`);
+    await tar.x({
+      file: tarPath,
+      cwd: tmpDir,
+    });
 
-    // Find .mmdb file
-    const { stdout } = await exec(`find ${tmpDir} -name "GeoLite2-City.mmdb" -type f`);
-    const mmdbPath = stdout.trim().split('\n')[0];
+    // Find .mmdb file recursively
+    function findMmdbFile(dir: string): string | null {
+      const entries = fs.readdirSync(dir, { withFileTypes: true });
+      
+      for (const entry of entries) {
+        const fullPath = path.join(dir, entry.name);
+        
+        if (entry.isDirectory()) {
+          const found = findMmdbFile(fullPath);
+          if (found) return found;
+        } else if (entry.name === 'GeoLite2-City.mmdb') {
+          return fullPath;
+        }
+      }
+      
+      return null;
+    }
+    
+    const mmdbPath = findMmdbFile(tmpDir);
 
     if (!mmdbPath || !fs.existsSync(mmdbPath)) {
       throw new Error('GeoLite2-City.mmdb not found in extracted archive');
