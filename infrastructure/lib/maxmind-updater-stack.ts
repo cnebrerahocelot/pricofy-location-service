@@ -66,8 +66,7 @@ export class MaxMindUpdaterStack extends cdk.Stack {
       ephemeralStorageSize: cdk.Size.mebibytes(1024), // 1GB temp storage for DB
       environment: {
         ENVIRONMENT: props.environment,
-        AWS_ACCOUNT_ID: this.account,
-        AWS_REGION: this.region,
+        // AWS_REGION and AWS_ACCOUNT_ID are automatically provided by Lambda runtime
       },
       description: 'Auto-updates MaxMind GeoLite2-City database monthly',
       functionName: `pricofy-maxmind-updater-${props.environment}`,
