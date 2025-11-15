@@ -55,15 +55,28 @@ jobs:
             --require-approval never \
             --context environment=dev
       
-      - name: Trigger MaxMind DB update
+      - name: Check if initial setup needed
+        id: check-setup
+        run: |
+          # Check if MaxMind Layer exists (skip update if already setup)
+          if aws lambda list-layer-versions --layer-name pricofy-maxmind-geolite2-dev --max-items 1 2>/dev/null | grep -q "LayerVersions"; then
+            echo "✅ MaxMind Layer already exists (v$(aws lambda list-layer-versions --layer-name pricofy-maxmind-geolite2-dev --max-items 1 --query 'LayerVersions[0].Version' --output text))"
+            echo "ℹ️  EventBridge will update it weekly automatically"
+            echo "needs_setup=false" >> $GITHUB_OUTPUT
+          else
+            echo "🆕 MaxMind Layer not found - initial setup needed"
+            echo "needs_setup=true" >> $GITHUB_OUTPUT
+          fi
+      
+      - name: Initial MaxMind DB setup (first time only)
+        if: steps.check-setup.outputs.needs_setup == 'true'
         continue-on-error: true
         run: |
-          echo "📥 Invoking MaxMind DB updater Lambda..."
-          
-          # Always invoke - Lambda is idempotent and smart:
-          # - Creates Layer if doesn't exist (first time)
-          # - Updates Layer if exists (subsequent times)
-          # - Fails gracefully if license key not configured
+          echo "📥 First-time setup: Downloading MaxMind DB..."
+          echo ""
+          echo "⚠️  This step downloads ~70MB from MaxMind"
+          echo "   Subsequent updates handled automatically by EventBridge (weekly)"
+          echo ""
           
           aws lambda invoke \
             --function-name pricofy-maxmind-updater-dev \
@@ -71,23 +84,22 @@ jobs:
             response.json
           
           echo ""
-          echo "Response:"
           cat response.json | jq '.' || cat response.json
           echo ""
           
           if grep -q '"success":true' response.json; then
-            echo "✅ MaxMind DB updated successfully"
+            echo "✅ Initial MaxMind DB setup complete!"
           else
-            echo "⚠️  MaxMind DB update did not complete"
+            echo "❌ Setup failed. Configure MaxMind license key:"
             echo ""
-            echo "If this is first-time setup, configure MaxMind license key:"
             echo "  aws ssm put-parameter \\"
             echo "    --name /pricofy/dev/maxmind-license-key \\"
             echo "    --value 'YOUR_MAXMIND_LICENSE_KEY' \\"
             echo "    --type SecureString"
             echo ""
-            echo "Then re-run this workflow or invoke Lambda manually:"
+            echo "Then invoke manually:"
             echo "  aws lambda invoke --function-name pricofy-maxmind-updater-dev response.json"
+            exit 1
           fi
 
   deploy-prod:
@@ -128,30 +140,36 @@ jobs:
             --require-approval never \
             --context environment=prod
       
-      - name: Trigger MaxMind DB update
+      - name: Check if initial setup needed
+        id: check-setup
+        run: |
+          if aws lambda list-layer-versions --layer-name pricofy-maxmind-geolite2-prod --max-items 1 2>/dev/null | grep -q "LayerVersions"; then
+            echo "✅ MaxMind Layer already exists (PROD)"
+            echo "ℹ️  EventBridge will update it weekly automatically"
+            echo "needs_setup=false" >> $GITHUB_OUTPUT
+          else
+            echo "🆕 MaxMind Layer not found - initial setup needed (PROD)"
+            echo "needs_setup=true" >> $GITHUB_OUTPUT
+          fi
+      
+      - name: Initial MaxMind DB setup (first time only)
+        if: steps.check-setup.outputs.needs_setup == 'true'
         continue-on-error: true
         run: |
-          echo "📥 Invoking MaxMind DB updater Lambda (PROD)..."
+          echo "📥 First-time setup (PROD): Downloading MaxMind DB..."
           
           aws lambda invoke \
             --function-name pricofy-maxmind-updater-prod \
             --invocation-type RequestResponse \
             response.json
           
-          echo ""
-          echo "Response:"
           cat response.json | jq '.' || cat response.json
-          echo ""
           
           if grep -q '"success":true' response.json; then
-            echo "✅ MaxMind DB updated successfully in PROD"
+            echo "✅ Initial MaxMind DB setup complete (PROD)!"
           else
-            echo "⚠️  MaxMind DB update did not complete"
-            echo ""
-            echo "Configure MaxMind license key:"
-            echo "  aws ssm put-parameter \\"
-            echo "    --name /pricofy/prod/maxmind-license-key \\"
-            echo "    --value 'YOUR_MAXMIND_LICENSE_KEY' \\"
-            echo "    --type SecureString"
+            echo "❌ Setup failed. Configure MaxMind license key:"
+            echo "  aws ssm put-parameter --name /pricofy/prod/maxmind-license-key --value 'YOUR_KEY' --type SecureString"
+            exit 1
           fi
 
