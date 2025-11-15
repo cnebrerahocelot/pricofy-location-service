@@ -158,76 +158,136 @@ node convert-postal-codes.js
 
 **This step is already done** - `data/postal-codes-es.json` is committed to git.
 
-### Create MaxMind Layer
+## First-Time Setup
 
-**NOT REQUIRED for initial setup** - The `update-maxmind-db` Lambda creates it automatically.
+### 1. Get Free MaxMind License Key
 
-**Option A: Smart Lambda (Recommended)**
+MaxMind GeoLite2 is **completely free** but requires a license key for download.
+
+**Register (2 minutes):**
+1. Go to: https://www.maxmind.com/en/geolite2/signup
+2. Fill form:
+   - Name, Email
+   - Industry: "Internet Services"
+   - Use Case: "Geolocation"
+3. Confirm email
+4. Login → My License Keys → "Generate New License Key"
+5. Copy the key (shown only once!)
+
+**Note:** You can use the same license key for dev and prod environments.
+
+### 2. Configure License Key in AWS
+
+**For Dev Environment:**
 
 ```bash
-# 1. Store MaxMind license key in SSM
 aws ssm put-parameter \
   --name /pricofy/dev/maxmind-license-key \
-  --value "YOUR_LICENSE_KEY" \
-  --type SecureString \
-  --profile pricofy-dev
+  --value "YOUR_MAXMIND_LICENSE_KEY" \
+  --type SecureString
+```
 
-# 2. Deploy Updater Stack
-cd infrastructure
-npx cdk deploy PricofyMaxMindUpdaterStack-dev --profile pricofy-dev
+**For Prod Environment:**
 
-# 3. Invoke Lambda (auto-creates Layer + downloads DB)
+```bash
+aws ssm put-parameter \
+  --name /pricofy/prod/maxmind-license-key \
+  --value "YOUR_MAXMIND_LICENSE_KEY" \
+  --type SecureString
+```
+
+### 3. Deploy via GitHub Actions
+
+The deployment is **fully automated**. Just push to `develop`:
+
+```bash
+git push origin develop
+```
+
+**What happens automatically:**
+1. ✅ Deploys all 3 CDK stacks (Layer, Service, Updater)
+2. ✅ Checks if MaxMind Layer exists
+3. ✅ If **first time**: Downloads GeoLite2-City DB (~70MB) and creates Layer
+4. ✅ If **already setup**: Skips download (fast deployment)
+5. ✅ Schedules weekly updates via EventBridge (every Wednesday 3am UTC)
+
+**First deployment** (~3 minutes):
+- Downloads MaxMind DB
+- Creates Lambda Layer
+- Deploys all functions
+
+**Subsequent deployments** (~30 seconds):
+- Skips MaxMind download (Layer exists)
+- Only deploys code changes
+
+### 4. Automatic Weekly Updates
+
+Once deployed, MaxMind DB updates **automatically every week**:
+
+- **Trigger:** EventBridge rule (Wednesdays 3am UTC)
+- **Action:** Lambda downloads latest DB, publishes new Layer version
+- **Zero downtime:** Functions update to new Layer seamlessly
+
+**Manual update** (if needed):
+
+```bash
 aws lambda invoke \
   --function-name pricofy-maxmind-updater-dev \
-  --profile pricofy-dev \
   response.json
-
-# 4. Deploy Service Stack (Layer already exists)
-npx cdk deploy PricofyLocationServiceStack-dev --profile pricofy-dev
 ```
 
-**Option B: Manual Bash Script (Fallback)**
+## Deployment
 
-Only if Lambda fails or for local testing.
+### Via GitHub Actions (Recommended)
+
+Push to `develop` branch triggers automatic deployment:
 
 ```bash
-# 1. Download DB from MaxMind
-wget "https://download.maxmind.com/app/geoip_download?edition_id=GeoLite2-City&license_key=YOUR_KEY&suffix=tar.gz"
-
-# 2. Extract
-tar -xzf GeoLite2-City.tar.gz
-
-# 3. Run script
-cd layers
-./create-maxmind-layer.sh ../GeoLite2-City_*/GeoLite2-City.mmdb
-
-# 4. Deploy Layer Stack
-cd ../infrastructure
-npx cdk deploy PricofyLocationLayerStack-dev --profile pricofy-dev
+git push origin develop
 ```
 
-### Deploy
+The workflow handles everything:
+- Node.js 20 setup
+- AWS credentials (OIDC)
+- CDK deployment (all stacks)
+- MaxMind setup (first time only)
+
+### Manual Deployment (Local)
 
 ```bash
 cd infrastructure
 
-# Option A: Smart Lambda (creates Layer automatically)
-npx cdk deploy PricofyMaxMindUpdaterStack-dev --profile pricofy-dev
-aws lambda invoke --function-name pricofy-maxmind-updater-dev response.json
-npx cdk deploy PricofyLocationServiceStack-dev --profile pricofy-dev
+# Deploy all stacks
+npx cdk deploy --all \
+  --require-approval never \
+  --context environment=dev
 
-# Option B: Manual Layer creation
-npx cdk deploy PricofyLocationLayerStack-dev --profile pricofy-dev
-npx cdk deploy PricofyLocationServiceStack-dev --profile pricofy-dev
+# If first-time setup, trigger MaxMind download
+aws lambda invoke \
+  --function-name pricofy-maxmind-updater-dev \
+  response.json
 ```
 
 ## Infrastructure
 
 ### Stacks
 
-1. **PricofyLocationLayerStack**: MaxMind Layer (~25MB) - OPTIONAL if using smart Lambda
+1. **PricofyLocationLayerStack**: MaxMind Layer (~25MB)
+   - Created empty initially
+   - Populated by updater Lambda on first run
+   - Updated weekly via EventBridge
+
 2. **PricofyLocationServiceStack**: Lambda functions (4 functions)
+   - `detect-location`: IP geolocation via MaxMind
+   - `geocode-by-postal`: Spanish postal code → coordinates
+   - `reverse-geocode`: GPS coordinates → nearest postal code
+   - `geocode`: DEPRECATED Nominatim-based
+
 3. **PricofyMaxMindUpdaterStack**: Auto-updater (EventBridge + Lambda)
+   - **Lambda**: Downloads MaxMind DB, publishes Layer, updates functions
+   - **EventBridge**: Triggers Lambda every Wednesday 3am UTC
+   - **IAM**: Permissions for Lambda management + SSM parameter access
+   - **Idempotent**: Safe to run multiple times
 
 ### Exports
 
@@ -330,6 +390,80 @@ node convert-postal-codes.js
 | Reverse geocoding | 300-500ms | 10-20ms | 30x faster |
 | Rate limit | 1 req/s | Unlimited | ∞ |
 | External APIs | Yes | No | Zero dependencies |
+
+## Troubleshooting
+
+### MaxMind Layer not found
+
+**Error:**
+```
+Function not found: arn:aws:lambda:...:layer:pricofy-maxmind-geolite2-dev:1
+```
+
+**Solution:**
+```bash
+# 1. Verify license key is configured
+aws ssm get-parameter --name /pricofy/dev/maxmind-license-key --with-decryption
+
+# 2. If missing, configure it
+aws ssm put-parameter \
+  --name /pricofy/dev/maxmind-license-key \
+  --value "YOUR_LICENSE_KEY" \
+  --type SecureString
+
+# 3. Invoke updater Lambda to create Layer
+aws lambda invoke \
+  --function-name pricofy-maxmind-updater-dev \
+  response.json
+
+# 4. Verify Layer was created
+aws lambda list-layer-versions --layer-name pricofy-maxmind-geolite2-dev
+```
+
+### License key not configured
+
+**Error:**
+```json
+{
+  "success": false,
+  "error": "MaxMind license key not configured in SSM"
+}
+```
+
+**Solution:** Follow step 1-2 in "First-Time Setup" section above.
+
+### Download failed (rate limiting)
+
+**Error:**
+```
+Error downloading MaxMind DB: Rate limit exceeded
+```
+
+**Cause:** MaxMind limits downloads (too many attempts in short time).
+
+**Solution:** Wait 15-30 minutes, then retry:
+```bash
+aws lambda invoke \
+  --function-name pricofy-maxmind-updater-dev \
+  response.json
+```
+
+### EventBridge not triggering
+
+**Check schedule:**
+```bash
+aws events list-rules --name-prefix PricofyMaxMindUpdater
+
+# Check if rule is enabled
+aws events describe-rule --name PricofyMaxMindUpdaterRule-dev
+```
+
+**Manually trigger:**
+```bash
+aws lambda invoke \
+  --function-name pricofy-maxmind-updater-dev \
+  response.json
+```
 
 ## Related Projects
 
