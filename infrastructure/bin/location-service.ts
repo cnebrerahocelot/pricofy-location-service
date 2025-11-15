@@ -14,7 +14,8 @@ const environment = (app.node.tryGetContext('environment') || 'dev') as 'dev' | 
 const account = process.env.CDK_DEFAULT_ACCOUNT || app.node.tryGetContext('account');
 const region = process.env.CDK_DEFAULT_REGION || app.node.tryGetContext('region') || 'eu-west-1';
 
-const stackProps: cdk.StackProps = {
+// Common stack props with environment
+const stackProps = {
   env: { account, region },
   environment,
 };
