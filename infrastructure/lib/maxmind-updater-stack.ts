@@ -58,8 +58,8 @@ export class MaxMindUpdaterStack extends cdk.Stack {
     // ========================================
     
     const updaterFunction = new lambda.Function(this, 'UpdateMaxMindDB', {
-      code: lambda.Code.fromAsset(path.join(__dirname, '../../dist/handlers')),
-      handler: 'update-maxmind-db.handler',
+      code: lambda.Code.fromAsset(path.join(__dirname, '../../dist')),
+      handler: 'handlers/update-maxmind-db.handler',
       runtime: lambda.Runtime.NODEJS_20_X,
       timeout: cdk.Duration.minutes(5), // Needs time to download ~70MB
       memorySize: 1024, // Needs memory for zip operations
