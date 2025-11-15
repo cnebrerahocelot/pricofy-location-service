@@ -32,6 +32,9 @@ export class MaxMindUpdaterStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: MaxMindUpdaterStackProps) {
     super(scope, id, props);
 
+    const LAYER_NAME = `pricofy-maxmind-geolite2-${props.environment}`;
+    const FUNCTION_NAME = `pricofy-location-detect-${props.environment}`;
+
     // ========================================
     // SSM Parameter for MaxMind License Key
     // ========================================

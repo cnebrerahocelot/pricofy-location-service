@@ -47,42 +47,48 @@ jobs:
           role-to-assume: arn:aws:iam::948976367203:role/GitHubActionsDeployRole
           aws-region: eu-west-1
 
-      - name: Check MaxMind Layer exists
-        id: check-layer
-        run: |
-          LAYER_ARN=$(aws cloudformation describe-stacks \
-            --stack-name PricofyLocationLayerStack-dev \
-            --query 'Stacks[0].Outputs[?OutputKey==`MaxMindLayerArn`].OutputValue' \
-            --output text 2>/dev/null || echo "")
-          
-          if [ -z "$LAYER_ARN" ]; then
-            echo "layer_exists=false" >> $GITHUB_OUTPUT
-            echo "⚠️  MaxMind Layer not found. You need to create it manually first."
-            echo "See: layers/create-maxmind-layer.sh"
-          else
-            echo "layer_exists=true" >> $GITHUB_OUTPUT
-            echo "✅ MaxMind Layer found: $LAYER_ARN"
-          fi
-
-      - name: Deploy CDK Stack (Service only)
-        if: steps.check-layer.outputs.layer_exists == 'true'
+      - name: Deploy all CDK Stacks
         run: |
           cd infrastructure
-          npx cdk deploy PricofyLocationServiceStack-dev \
+          # Deploy all stacks (Layer, Service, Updater)
+          npx cdk deploy --all \
             --require-approval never \
             --context environment=dev
-
-      - name: Fail if Layer missing
-        if: steps.check-layer.outputs.layer_exists == 'false'
+      
+      - name: Trigger MaxMind DB update
+        continue-on-error: true
         run: |
-          echo "❌ Deployment failed: MaxMind Layer not found"
+          echo "📥 Invoking MaxMind DB updater Lambda..."
+          
+          # Always invoke - Lambda is idempotent and smart:
+          # - Creates Layer if doesn't exist (first time)
+          # - Updates Layer if exists (subsequent times)
+          # - Fails gracefully if license key not configured
+          
+          aws lambda invoke \
+            --function-name pricofy-maxmind-updater-dev \
+            --invocation-type RequestResponse \
+            response.json
+          
           echo ""
-          echo "First-time setup required:"
-          echo "1. Download GeoLite2-City.mmdb from MaxMind"
-          echo "2. Run: cd layers && ./create-maxmind-layer.sh /path/to/GeoLite2-City.mmdb"
-          echo "3. Deploy Layer: cd infrastructure && npx cdk deploy PricofyLocationLayerStack-dev"
-          echo "4. Re-run this workflow"
-          exit 1
+          echo "Response:"
+          cat response.json | jq '.' || cat response.json
+          echo ""
+          
+          if grep -q '"success":true' response.json; then
+            echo "✅ MaxMind DB updated successfully"
+          else
+            echo "⚠️  MaxMind DB update did not complete"
+            echo ""
+            echo "If this is first-time setup, configure MaxMind license key:"
+            echo "  aws ssm put-parameter \\"
+            echo "    --name /pricofy/dev/maxmind-license-key \\"
+            echo "    --value 'YOUR_MAXMIND_LICENSE_KEY' \\"
+            echo "    --type SecureString"
+            echo ""
+            echo "Then re-run this workflow or invoke Lambda manually:"
+            echo "  aws lambda invoke --function-name pricofy-maxmind-updater-dev response.json"
+          fi
 
   deploy-prod:
     name: Deploy to PROD
@@ -114,34 +120,38 @@ jobs:
           role-to-assume: arn:aws:iam::948976367203:role/GitHubActionsDeployRole
           aws-region: eu-west-1
 
-      - name: Check MaxMind Layer exists
-        id: check-layer
-        run: |
-          LAYER_ARN=$(aws cloudformation describe-stacks \
-            --stack-name PricofyLocationLayerStack-prod \
-            --query 'Stacks[0].Outputs[?OutputKey==`MaxMindLayerArn`].OutputValue' \
-            --output text 2>/dev/null || echo "")
-          
-          if [ -z "$LAYER_ARN" ]; then
-            echo "layer_exists=false" >> $GITHUB_OUTPUT
-            echo "⚠️  MaxMind Layer not found in PROD"
-          else
-            echo "layer_exists=true" >> $GITHUB_OUTPUT
-            echo "✅ MaxMind Layer found: $LAYER_ARN"
-          fi
-
-      - name: Deploy CDK Stack (Service only)
-        if: steps.check-layer.outputs.layer_exists == 'true'
+      - name: Deploy all CDK Stacks
         run: |
           cd infrastructure
-          npx cdk deploy PricofyLocationServiceStack-prod \
+          # Deploy all stacks (Layer, Service, Updater)
+          npx cdk deploy --all \
             --require-approval never \
             --context environment=prod
-
-      - name: Fail if Layer missing
-        if: steps.check-layer.outputs.layer_exists == 'false'
+      
+      - name: Trigger MaxMind DB update
+        continue-on-error: true
         run: |
-          echo "❌ Deployment failed: MaxMind Layer not found in PROD"
-          echo "Deploy Layer manually first"
-          exit 1
+          echo "📥 Invoking MaxMind DB updater Lambda (PROD)..."
+          
+          aws lambda invoke \
+            --function-name pricofy-maxmind-updater-prod \
+            --invocation-type RequestResponse \
+            response.json
+          
+          echo ""
+          echo "Response:"
+          cat response.json | jq '.' || cat response.json
+          echo ""
+          
+          if grep -q '"success":true' response.json; then
+            echo "✅ MaxMind DB updated successfully in PROD"
+          else
+            echo "⚠️  MaxMind DB update did not complete"
+            echo ""
+            echo "Configure MaxMind license key:"
+            echo "  aws ssm put-parameter \\"
+            echo "    --name /pricofy/prod/maxmind-license-key \\"
+            echo "    --value 'YOUR_MAXMIND_LICENSE_KEY' \\"
+            echo "    --type SecureString"
+          fi
 
