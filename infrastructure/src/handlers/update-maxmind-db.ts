@@ -163,7 +163,8 @@ async function createLayerZip(mmdbPath: string, tmpDir: string): Promise<string>
 
   // Copy pre-packaged node_modules (no npm install needed - Lambda has no internet)
   console.log('📦 Copying pre-packaged @maxmind/geoip2-node...');
-  const layerTemplateDir = path.join(__dirname, '../layer-template');
+  // In Lambda: __dirname = /var/task, layer-template is at /var/task/layer-template
+  const layerTemplateDir = path.join('/var/task', 'layer-template');
   const nodeModulesDest = path.join(nodejsDir, 'node_modules');
   
   // Recursive copy function
