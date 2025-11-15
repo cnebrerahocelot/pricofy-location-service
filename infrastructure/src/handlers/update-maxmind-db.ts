@@ -324,11 +324,15 @@ export async function handler(): Promise<UpdateResult> {
 
   } catch (error: any) {
     console.error('❌ [MaxMind DB Update] Failed:', error);
+    console.error('   Error stack:', error.stack);
+    console.error('   Error name:', error.name);
+    console.error('   Error message:', error.message);
 
     return {
       success: false,
       message: 'Failed to update MaxMind DB',
-      error: error.message,
+      error: error.message || error.name || 'UnknownError',
+      errorStack: error.stack,
     };
 
   } finally {
