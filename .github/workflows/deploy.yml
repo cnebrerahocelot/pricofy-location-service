@@ -55,6 +55,21 @@ jobs:
             --require-approval never \
             --context environment=dev
       
+      - name: Configure MaxMind License Key
+        run: |
+          # Check if MaxMind license key parameter exists
+          if aws ssm get-parameter --name /pricofy/dev/maxmind-license-key --with-decryption 2>/dev/null > /dev/null; then
+            echo "✅ MaxMind license key already configured"
+          else
+            echo "🔐 Configuring MaxMind license key..."
+            aws ssm put-parameter \
+              --name /pricofy/dev/maxmind-license-key \
+              --value "${{ secrets.MAXMIND_LICENSE_KEY }}" \
+              --type SecureString \
+              --description "MaxMind GeoLite2 license key for IP geolocation"
+            echo "✅ MaxMind license key configured"
+          fi
+      
       - name: Check if initial setup needed
         id: check-setup
         run: |
@@ -149,6 +164,21 @@ jobs:
           npx cdk deploy PricofyMaxMindUpdaterStack-prod \
             --require-approval never \
             --context environment=prod
+      
+      - name: Configure MaxMind License Key
+        run: |
+          # Check if MaxMind license key parameter exists
+          if aws ssm get-parameter --name /pricofy/prod/maxmind-license-key --with-decryption 2>/dev/null > /dev/null; then
+            echo "✅ MaxMind license key already configured (PROD)"
+          else
+            echo "🔐 Configuring MaxMind license key (PROD)..."
+            aws ssm put-parameter \
+              --name /pricofy/prod/maxmind-license-key \
+              --value "${{ secrets.MAXMIND_LICENSE_KEY }}" \
+              --type SecureString \
+              --description "MaxMind GeoLite2 license key for IP geolocation"
+            echo "✅ MaxMind license key configured (PROD)"
+          fi
       
       - name: Check if initial setup needed
         id: check-setup
