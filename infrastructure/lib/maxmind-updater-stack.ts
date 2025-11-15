@@ -59,7 +59,7 @@ export class MaxMindUpdaterStack extends cdk.Stack {
     // ========================================
     
     const updaterFunction = new nodejs.NodejsFunction(this, 'UpdateMaxMindDB', {
-      entry: path.join(__dirname, '../../src/handlers/update-maxmind-db.ts'),
+      entry: path.join(__dirname, '../src/handlers/update-maxmind-db.ts'),
       handler: 'handler',
       runtime: lambda.Runtime.NODEJS_20_X,
       timeout: cdk.Duration.minutes(5), // Needs time to download ~70MB
@@ -76,7 +76,6 @@ export class MaxMindUpdaterStack extends cdk.Stack {
         minify: true,
         sourceMap: true,
         externalModules: [],
-        projectRoot: path.join(__dirname, '../..'), // Mount repo root for access to src/
       },
     });
 

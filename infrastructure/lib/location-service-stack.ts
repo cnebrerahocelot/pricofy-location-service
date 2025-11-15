@@ -57,7 +57,7 @@ export class LocationServiceStack extends cdk.Stack {
     // ===========================================
     
     this.detectLocationFunction = new nodejs.NodejsFunction(this, 'DetectLocationFunction', {
-      entry: path.join(__dirname, '../../src/handlers/detect-location.ts'),
+      entry: path.join(__dirname, '../src/handlers/detect-location.ts'),
       handler: 'handler',
       runtime: lambda.Runtime.NODEJS_20_X,
       timeout: cdk.Duration.seconds(10),
@@ -74,7 +74,6 @@ export class LocationServiceStack extends cdk.Stack {
         externalModules: [
           '@maxmind/geoip2-node', // Provided by Layer
         ],
-        projectRoot: path.join(__dirname, '../..'), // Mount repo root for access to src/
       },
     });
 
@@ -83,7 +82,7 @@ export class LocationServiceStack extends cdk.Stack {
     // ===========================================
     
     this.geocodeFunction = new nodejs.NodejsFunction(this, 'GeocodeFunction', {
-      entry: path.join(__dirname, '../../src/handlers/geocode.ts'),
+      entry: path.join(__dirname, '../src/handlers/geocode.ts'),
       handler: 'handler',
       runtime: lambda.Runtime.NODEJS_20_X,
       timeout: cdk.Duration.seconds(15),
@@ -96,7 +95,6 @@ export class LocationServiceStack extends cdk.Stack {
       bundling: {
         minify: true,
         sourceMap: true,
-        projectRoot: path.join(__dirname, '../..'), // Mount repo root for access to src/
       },
     });
 
@@ -105,7 +103,7 @@ export class LocationServiceStack extends cdk.Stack {
     // ===========================================
     
     this.geocodeByPostalFunction = new nodejs.NodejsFunction(this, 'GeocodeByPostalFunction', {
-      entry: path.join(__dirname, '../../src/handlers/geocode-by-postal.ts'),
+      entry: path.join(__dirname, '../src/handlers/geocode-by-postal.ts'),
       handler: 'handler',
       runtime: lambda.Runtime.NODEJS_20_X,
       timeout: cdk.Duration.seconds(5),
@@ -121,7 +119,6 @@ export class LocationServiceStack extends cdk.Stack {
         loader: {
           '.json': 'json', // Bundle JSON file
         },
-        projectRoot: path.join(__dirname, '../..'), // Mount repo root for access to src/
       },
     });
 
@@ -130,7 +127,7 @@ export class LocationServiceStack extends cdk.Stack {
     // ===========================================
     
     this.reverseGeocodeFunction = new nodejs.NodejsFunction(this, 'ReverseGeocodeFunction', {
-      entry: path.join(__dirname, '../../src/handlers/reverse-geocode.ts'),
+      entry: path.join(__dirname, '../src/handlers/reverse-geocode.ts'),
       handler: 'handler',
       runtime: lambda.Runtime.NODEJS_20_X,
       timeout: cdk.Duration.seconds(5),
@@ -146,7 +143,6 @@ export class LocationServiceStack extends cdk.Stack {
         loader: {
           '.json': 'json', // Bundle JSON file
         },
-        projectRoot: path.join(__dirname, '../..'), // Mount repo root for access to src/
       },
     });
 
