@@ -38,6 +38,7 @@ import { promisify } from 'util';
 import * as tar from 'tar';
 import archiver from 'archiver';
 import { SecretsManagerClient, GetSecretValueCommand } from '@aws-sdk/client-secretsmanager';
+import { Stats } from 'fs';
 
 const exec = promisify(child_process.exec);
 
@@ -392,7 +393,6 @@ export async function handler(): Promise<UpdateResult> {
       success: false,
       message: 'Failed to update MaxMind DB',
       error: error.message || error.name || 'UnknownError',
-      errorStack: error.stack,
     };
 
   } finally {

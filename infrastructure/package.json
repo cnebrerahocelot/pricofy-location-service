@@ -13,15 +13,22 @@
     "diff:dev": "cdk diff --all --context environment=dev --profile pricofy-dev",
     "synth:dev": "cdk synth --all --context environment=dev",
     "trigger-update:dev": "aws lambda invoke --function-name pricofy-maxmind-updater-dev --profile pricofy-dev response.json && cat response.json",
-    "trigger-update:prod": "aws lambda invoke --function-name pricofy-maxmind-updater-prod --profile pricofy-prod response.json && cat response.json"
+    "trigger-update:prod": "aws lambda invoke --function-name pricofy-maxmind-updater-prod --profile pricofy-prod response.json && cat response.json",
+    "test": "jest"
   },
   "devDependencies": {
+    "@types/archiver": "^7.0.0",
+    "@types/jest": "^30.0.0",
     "@types/node": "^20.10.6",
+    "@types/tar": "^6.1.13",
     "aws-cdk": "^2.117.0",
+    "jest": "^30.2.0",
+    "ts-jest": "^29.4.5",
     "ts-node": "^10.9.2",
     "typescript": "^5.3.3"
   },
   "dependencies": {
+    "@aws-sdk/client-secrets-manager": "^3.932.0",
     "archiver": "^7.0.1",
     "aws-cdk-lib": "^2.117.0",
     "axios": "^1.6.0",
