@@ -6,6 +6,7 @@ import * as iam from 'aws-cdk-lib/aws-iam';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import * as path from 'path';
 import { Construct } from 'constructs';
+import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 
 export interface MaxMindUpdaterStackProps extends cdk.StackProps {
   environment: 'dev' | 'prod';
@@ -45,12 +46,10 @@ export class MaxMindUpdaterStack extends cdk.Stack {
     //   --type SecureString \
     //   --profile pricofy-dev
 
-    const licenseKeyParam = ssm.StringParameter.fromSecureStringParameterAttributes(
+    const licenseKeyParam = secretsmanager.Secret.fromSecretNameV2(
       this,
       'MaxMindLicenseKey',
-      {
-        parameterName: `/pricofy/${props.environment}/maxmind-license-key`,
-      }
+      `/pricofy/${props.environment}/maxmind-license-key`
     );
 
     // ========================================

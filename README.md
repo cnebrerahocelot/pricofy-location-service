@@ -268,6 +268,13 @@ aws lambda invoke \
   response.json
 ```
 
+## Required Secrets (AWS Secrets Manager)
+
+/pricofy/dev/maxmind-license-key - MaxMind GeoLite2 license key
+/pricofy/prod/maxmind-license-key - MaxMind GeoLite2 license key
+
+Get from: https://www.maxmind.com/en/accounts/current/license-key
+
 ## Infrastructure
 
 ### Stacks

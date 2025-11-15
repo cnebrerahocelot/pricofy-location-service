@@ -37,6 +37,7 @@ import * as child_process from 'child_process';
 import { promisify } from 'util';
 import * as tar from 'tar';
 import archiver from 'archiver';
+import { SecretsManagerClient, GetSecretValueCommand } from '@aws-sdk/client-secretsmanager';
 
 const exec = promisify(child_process.exec);
 
@@ -61,19 +62,19 @@ interface UpdateResult {
  */
 async function getMaxMindLicenseKey(): Promise<string> {
   try {
-    const response = await ssm.send(new GetParameterCommand({
-      Name: `/pricofy/${ENVIRONMENT}/maxmind-license-key`,
-      WithDecryption: true,
+    const sm = new SecretsManagerClient({});
+    const response = await sm.send(new GetSecretValueCommand({
+      SecretId: `/pricofy/${ENVIRONMENT}/maxmind-license-key`
     }));
 
-    const key = response.Parameter?.Value;
+    const key = response.SecretString;
     if (!key) {
-      throw new Error('MaxMind license key not found in SSM');
+      throw new Error('MaxMind license key not found in Secrets Manager');
     }
 
     return key;
   } catch (error) {
-    console.error('❌ Error getting MaxMind license key from SSM:', error);
+    console.error('❌ Error getting MaxMind license key from Secrets Manager:', error);
     throw error;
   }
 }
