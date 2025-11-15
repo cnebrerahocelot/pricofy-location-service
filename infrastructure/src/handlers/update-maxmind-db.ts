@@ -236,7 +236,7 @@ async function updateFunctionLayer(newLayerVersion: number): Promise<number | nu
     // Build new Layer ARN with new version
     const newLayerArn = oldLayerArn
       ? oldLayerArn.replace(`:${oldVersion}`, `:${newLayerVersion}`)
-      : `arn:aws:lambda:${process.env.AWS_REGION}:${process.env.AWS_ACCOUNT_ID}:layer:${LAYER_NAME}:${newLayerVersion}`;
+      : `arn:aws:lambda:${process.env.AWS_DEFAULT_REGION}:${process.env.AWS_ACCOUNT_ID}:layer:${LAYER_NAME}:${newLayerVersion}`;
 
     // Update function configuration
     await lambda.send(new UpdateFunctionConfigurationCommand({
