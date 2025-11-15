@@ -75,7 +75,7 @@ export class MaxMindUpdaterStack extends cdk.Stack {
       bundling: {
         minify: true,
         sourceMap: true,
-        externalModules: [],
+        externalModules: ['@aws-sdk/*'], // AWS SDK already in Lambda runtime
       },
     });
 
