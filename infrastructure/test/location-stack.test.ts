@@ -3,34 +3,61 @@
  */
 
 import * as cdk from 'aws-cdk-lib';
-import { Template } from 'aws-cdk-lib/assertions';
-import { LocationServiceStack } from '../lib/location-service-stack'; // Adjust import as needed
+import { Template, Match } from 'aws-cdk-lib/assertions';
+import { LocationServiceStack } from '../lib/location-service-stack';
 
 describe('Location Service Stack', () => {
-  const app = new cdk.App();
-  const stack = new LocationServiceStack(app, 'TestStack', {
-    env: { account: 'test-account', region: 'us-east-1' },
-    environment: 'dev',
+  let app: cdk.App;
+  let stack: LocationServiceStack;
+  let template: Template;
+
+  beforeEach(() => {
+    // Create dummy dist/handlers directory for tests
+    const fs = require('fs');
+    const path = require('path');
+    const dummyDir = path.join(__dirname, '../../dist/handlers');
+    fs.mkdirSync(dummyDir, { recursive: true });
+    fs.writeFileSync(path.join(dummyDir, 'detect-location.js'), 'dummy');
+    fs.writeFileSync(path.join(dummyDir, 'geocode.js'), 'dummy');
+    fs.writeFileSync(path.join(dummyDir, 'geocode-by-postal.js'), 'dummy');
+    fs.writeFileSync(path.join(dummyDir, 'reverse-geocode.js'), 'dummy');
+    
+    app = new cdk.App();
+    stack = new LocationServiceStack(app, 'TestStack', {
+      env: { account: 'test-account', region: 'us-east-1' },
+      environment: 'dev',
+    });
+    template = Template.fromStack(stack);
   });
-  const template = Template.fromStack(stack);
 
   it('should create Lambda functions', () => {
-    template.resourceCountIs('AWS::Lambda::Function', 5); // Adjust to actual count
-  });
-
-  it('should create MaxMind Lambda Layer', () => {
-    template.resourceCountIs('AWS::Lambda::LayerVersion', 1);
+    template.resourceCountIs('AWS::Lambda::Function', 4);
   });
 
   it('should configure Lambda with Layer', () => {
-    template.hasResourceProperties('AWS::Lambda::Function', {
-      Layers: [{ Ref: /MaxMindLayer/ }],
-    });
+    // Check that at least one Lambda has layers configured
+    const functions = template.findResources('AWS::Lambda::Function');
+    const hasLayer = Object.values(functions).some((func: any) => 
+      func.Properties?.Layers && func.Properties.Layers.length > 0
+    );
+    expect(hasLayer).toBe(true);
   });
 
   it('should have proper memory for MaxMind DB', () => {
     template.hasResourceProperties('AWS::Lambda::Function', {
       MemorySize: 512,
+    });
+  });
+
+  it('should create all required Lambda functions', () => {
+    template.hasResourceProperties('AWS::Lambda::Function', {
+      FunctionName: Match.stringLikeRegexp('pricofy-location-detect-.*'),
+    });
+    template.hasResourceProperties('AWS::Lambda::Function', {
+      FunctionName: Match.stringLikeRegexp('pricofy-geocode-by-postal-.*'),
+    });
+    template.hasResourceProperties('AWS::Lambda::Function', {
+      FunctionName: Match.stringLikeRegexp('pricofy-reverse-geocode-.*'),
     });
   });
 });

@@ -1,9 +1,7 @@
-import { handler } from '../../handlers/update-maxmind-db';
-import { exec } from 'child_process';
+import * as child_process from 'child_process';
 import * as fsPromises from 'fs/promises';
 import * as fs from 'fs';
 import axios from 'axios';
-import archiver from 'archiver';
 import { LambdaClient, ResourceNotFoundException } from '@aws-sdk/client-lambda';
 import { SSMClient } from '@aws-sdk/client-ssm';
 
@@ -11,15 +9,13 @@ jest.mock('child_process');
 jest.mock('fs/promises');
 jest.mock('fs');
 jest.mock('axios');
-jest.mock('archiver');
 jest.mock('@aws-sdk/client-lambda');
 jest.mock('@aws-sdk/client-ssm');
 
-const mockExec = exec as jest.Mock;
+const mockExec = jest.spyOn(child_process, 'exec') as jest.Mock;
 const mockFsPromises = fsPromises as jest.Mocked<typeof fsPromises>;
 const mockFs = fs as jest.Mocked<typeof fs>;
 const mockAxios = axios as jest.Mocked<typeof axios>;
-const mockArchiver = archiver as jest.MockedFunction<typeof archiver>;
 const mockLambdaClient = LambdaClient as jest.MockedClass<typeof LambdaClient>;
 const mockSSMClient = SSMClient as jest.MockedClass<typeof SSMClient>;
 
@@ -43,47 +39,113 @@ describe('update-maxmind-db handler', () => {
 
     mockSSMSend.mockResolvedValue({ Parameter: { Value: 'test-key' } });
     mockAxios.get.mockResolvedValue({ data: 'mock db content' } as any);
-    mockExec.mockImplementation((cmd, callback) => {
-      if (callback) {
-        callback(null, { stdout: 'path/to/mmdb', stderr: '' });
+    mockExec.mockImplementation((cmd: string) => {
+      // Handle different commands
+      if (cmd.includes('find')) {
+        return Promise.resolve({ 
+          stdout: '/tmp/path/GeoLite2-City.mmdb\n', 
+          stderr: '' 
+        });
       }
-      return {} as any;
+      if (cmd.includes('npm init')) {
+        return Promise.resolve({ stdout: '', stderr: '' });
+      }
+      if (cmd.includes('npm install')) {
+        return Promise.resolve({ stdout: '', stderr: '' });
+      }
+      if (cmd.includes('zip')) {
+        return Promise.resolve({ stdout: '', stderr: '' });
+      }
+      if (cmd.includes('tar')) {
+        return Promise.resolve({ stdout: '', stderr: '' });
+      }
+      return Promise.resolve({ stdout: '', stderr: '' });
     });
-    mockFsPromises.mkdir = jest.fn().mockResolvedValue(undefined);
-    mockFsPromises.readFile = jest.fn().mockResolvedValue(Buffer.from('test'));
-    mockFs.createWriteStream = jest.fn().mockReturnValue({
+    // Handler uses fs.mkdirSync, not fsPromises.mkdir, so we don't need to mock fsPromises.mkdir
+    jest.spyOn(mockFs, 'createWriteStream').mockReturnValue({
       on: jest.fn((event: string, cb: Function) => {
         if (event === 'finish') cb();
       }),
     } as any);
-    mockFs.statSync = jest.fn().mockReturnValue({ size: 100 } as any);
-    mockFs.mkdirSync = jest.fn();
-    mockFs.rmSync = jest.fn();
-    mockFs.copyFileSync = jest.fn();
-    mockFs.readFileSync = jest.fn().mockReturnValue(Buffer.from('test'));
-
-    const mockArchive = {
-      on: jest.fn(),
-      pipe: jest.fn(),
-      directory: jest.fn(),
-      finalize: jest.fn().mockResolvedValue(undefined),
-    };
-    mockArchiver.mockReturnValue(mockArchive as any);
+    jest.spyOn(mockFs, 'statSync').mockReturnValue({ size: 100 } as any);
+    jest.spyOn(mockFs, 'mkdirSync').mockImplementation(() => undefined);
+    jest.spyOn(mockFs, 'rmSync').mockImplementation(() => undefined);
+    jest.spyOn(mockFs, 'copyFileSync').mockImplementation(() => undefined);
+    jest.spyOn(mockFs, 'readFileSync').mockReturnValue(Buffer.from('test'));
+    jest.spyOn(mockFs, 'existsSync').mockReturnValue(true);
   });
 
   it('should update DB successfully', async () => {
-    mockLambdaSend.mockResolvedValueOnce({ LayerVersions: [] });
-    mockLambdaSend.mockResolvedValueOnce({ Version: 1, LayerVersionArn: 'arn' });
+    // Use jest.isolateModules to get a fresh handler instance with mocked clients
+    await jest.isolateModules(async () => {
+      // Re-setup all mocks inside isolateModules
+      const isolatedMockLambdaSend = jest.fn();
+      const isolatedMockSSMSend = jest.fn();
+      mockLambdaClient.mockImplementation(() => ({
+        send: isolatedMockLambdaSend,
+      }) as any);
+      mockSSMClient.mockImplementation(() => ({
+        send: isolatedMockSSMSend,
+      }) as any);
+      
+      isolatedMockSSMSend.mockResolvedValue({ Parameter: { Value: 'test-key' } });
+      // Mock axios to return a stream-like object
+      const mockStream = {
+        pipe: jest.fn(),
+      };
+      mockAxios.get.mockResolvedValue({ data: mockStream } as any);
+      mockExec.mockImplementation((cmd: string) => {
+        if (cmd.includes('find')) {
+          return Promise.resolve({ stdout: '/tmp/path/GeoLite2-City.mmdb\n', stderr: '' });
+        }
+        return Promise.resolve({ stdout: '', stderr: '' });
+      });
+      jest.spyOn(mockFs, 'createWriteStream').mockReturnValue({
+        on: jest.fn((event: string, cb: Function) => { if (event === 'finish') cb(); }),
+      } as any);
+      jest.spyOn(mockFs, 'statSync').mockReturnValue({ size: 100 } as any);
+      jest.spyOn(mockFs, 'mkdirSync').mockImplementation(() => undefined);
+      jest.spyOn(mockFs, 'rmSync').mockImplementation(() => undefined);
+      jest.spyOn(mockFs, 'copyFileSync').mockImplementation(() => undefined);
+      jest.spyOn(mockFs, 'readFileSync').mockReturnValue(Buffer.from('test'));
+      jest.spyOn(mockFs, 'existsSync').mockReturnValue(true);
+      
+      // Mock the sequence of Lambda calls:
+      isolatedMockLambdaSend
+        .mockResolvedValueOnce({ LayerVersions: [] }) // getLatestLayerVersion - no existing layer
+        .mockResolvedValueOnce({ Version: 1, LayerVersionArn: 'arn:aws:lambda:us-east-1:123456789012:layer:pricofy-maxmind-geolite2-dev:1' }) // publishNewLayerVersion
+        .mockRejectedValueOnce({ name: 'ResourceNotFoundException' }); // updateFunctionLayer - function doesn't exist yet
 
-    const response = await handler();
-    expect(response.success).toBe(true);
-    expect(mockLambdaSend).toHaveBeenCalled();
+      const { handler } = require('../../handlers/update-maxmind-db');
+      const response = await handler();
+      if (!response.success) {
+        console.log('Handler error:', response.error);
+      }
+      expect(response.success).toBe(true);
+      expect(isolatedMockLambdaSend).toHaveBeenCalled();
+    });
   });
 
   it('should handle download failure', async () => {
-    mockAxios.get.mockRejectedValue(new Error('Download error'));
+    await jest.isolateModules(async () => {
+      const isolatedMockLambdaSend = jest.fn();
+      const isolatedMockSSMSend = jest.fn();
+      mockLambdaClient.mockImplementation(() => ({
+        send: isolatedMockLambdaSend,
+      }) as any);
+      mockSSMClient.mockImplementation(() => ({
+        send: isolatedMockSSMSend,
+      }) as any);
+      
+      isolatedMockSSMSend.mockResolvedValue({ Parameter: { Value: 'test-key' } });
+      mockAxios.get.mockRejectedValue(new Error('Download error'));
+      
+      // Setup mocks for fs operations
+      jest.spyOn(mockFs, 'mkdirSync').mockImplementation(() => undefined);
 
-    const response = await handler();
-    expect(response.success).toBe(false);
+      const { handler: isolatedHandler } = require('../../handlers/update-maxmind-db');
+      const response = await isolatedHandler();
+      expect(response.success).toBe(false);
+    });
   });
 });
