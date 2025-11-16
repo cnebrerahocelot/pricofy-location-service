@@ -29,7 +29,7 @@ jobs:
         uses: actions/setup-node@v3
         with:
           node-version: '20'
-          cache: 'npm'
+          
 
       - name: Clean
         run: make clean
@@ -64,5 +64,3 @@ jobs:
           files: ./coverage/lcov.info
           flags: unittests
           name: pricofy-location-service-coverage
-
-
