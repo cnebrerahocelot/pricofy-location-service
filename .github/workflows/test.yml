@@ -59,14 +59,5 @@ jobs:
             -Dsonar.projectKey=pricofy_pricofy-location-service
             -Dsonar.projectName=pricofy-location-service
             -Dsonar.branch.name=${{ github.head_ref || github.ref_name }}
-            -Dsonar.branch.enabled=true
             -Dsonar.javascript.lcov.reportPaths=./coverage/lcov.info
 
-      - name: Upload coverage reports
-        if: always()
-        uses: codecov/codecov-action@v3
-        with:
-          projectBaseDir: .
-          files: ./coverage/lcov.info
-          flags: unittests
-          name: pricofy-location-service-coverage
