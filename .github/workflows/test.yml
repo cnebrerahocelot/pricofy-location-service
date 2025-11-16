@@ -40,10 +40,6 @@ jobs:
       - name: Build
         run: make build
 
-      - name: Run tests
-        continue-on-error: true
-        run: make test
-
       - name: Run tests with coverage
         continue-on-error: true
         run: npm test -- --coverage
