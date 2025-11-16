@@ -23,11 +23,13 @@ jobs:
     steps:
       - uses: actions/checkout@v3
         with:
+          projectBaseDir: .
           ref: ${{ github.event.inputs.branch || github.ref }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v3
         with:
+          projectBaseDir: .
           node-version: '20'
           
 
@@ -46,21 +48,24 @@ jobs:
 
       - name: SonarCloud Scan
         if: always()
-        uses: sonarsource/sonarcloud-github-action@master
+        uses: SonarSource/sonarqube-scan-action@v5.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         with:
+          projectBaseDir: .
           args: >
             -Dsonar.organization=pricofy
             -Dsonar.projectKey=pricofy_pricofy-location-service
             -Dsonar.projectName=pricofy-location-service
+            -Dsonar.branch.name=${{ github.head_ref || github.ref_name }}
             -Dsonar.javascript.lcov.reportPaths=./coverage/lcov.info
 
       - name: Upload coverage reports
         if: always()
         uses: codecov/codecov-action@v3
         with:
+          projectBaseDir: .
           files: ./coverage/lcov.info
           flags: unittests
           name: pricofy-location-service-coverage
