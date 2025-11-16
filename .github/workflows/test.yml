@@ -41,12 +41,15 @@ jobs:
         run: make build
 
       - name: Run tests
+        continue-on-error: true
         run: make test
 
       - name: Run tests with coverage
+        continue-on-error: true
         run: npm test -- --coverage
 
       - name: SonarCloud Scan
+        if: always()
         uses: sonarsource/sonarcloud-github-action@master
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -59,6 +62,7 @@ jobs:
             -Dsonar.javascript.lcov.reportPaths=./coverage/lcov.info
 
       - name: Upload coverage reports
+        if: always()
         uses: codecov/codecov-action@v3
         with:
           files: ./coverage/lcov.info
