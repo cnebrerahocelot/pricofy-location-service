@@ -8,7 +8,7 @@
     "build:handlers": "esbuild infrastructure/src/handlers/*.ts --bundle --platform=node --target=node20 --format=cjs --outdir=dist/handlers --minify --sourcemap --external:@aws-sdk/* --external:@maxmind/geoip2-node",
     "copy:layer-template": "cp -r infrastructure/src/layer-template dist/",
     "watch": "tsc -w",
-    "test": "jest",
+    "test": "jest --coverage",
     "test:watch": "jest --watch",
     "lint": "eslint . --ext .ts",
     "clean": "rm -rf dist"
