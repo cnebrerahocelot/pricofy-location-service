@@ -22,6 +22,7 @@
   "license": "PRIVATE",
   "dependencies": {
     "@aws-sdk/client-lambda": "^3.470.0",
+    "@aws-sdk/client-secrets-manager": "^3.470.0",
     "@aws-sdk/client-ssm": "^3.470.0",
     "@maxmind/geoip2-node": "^6.2.0",
     "axios": "^1.6.0"

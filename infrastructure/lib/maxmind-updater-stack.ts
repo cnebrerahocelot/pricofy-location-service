@@ -6,7 +6,6 @@ import * as iam from 'aws-cdk-lib/aws-iam';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import * as path from 'path';
 import { Construct } from 'constructs';
-import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 
 export interface MaxMindUpdaterStackProps extends cdk.StackProps {
   environment: 'dev' | 'prod';
@@ -46,10 +45,12 @@ export class MaxMindUpdaterStack extends cdk.Stack {
     //   --type SecureString \
     //   --profile pricofy-dev
 
-    const licenseKeyParam = secretsmanager.Secret.fromSecretNameV2(
+    const licenseKeyParam = ssm.StringParameter.fromSecureStringParameterAttributes(
       this,
       'MaxMindLicenseKey',
-      `/pricofy/${props.environment}/maxmind-license-key`
+      {
+        parameterName: `/pricofy/${props.environment}/maxmind-license-key`,
+      }
     );
 
     // ========================================
@@ -72,8 +73,16 @@ export class MaxMindUpdaterStack extends cdk.Stack {
       functionName: `pricofy-maxmind-updater-${props.environment}`,
     });
 
-    // Grant permissions to read MaxMind license key
-    licenseKeyParam.grantRead(updaterFunction);
+    // Grant permissions to read MaxMind license key from SSM
+    updaterFunction.addToRolePolicy(new iam.PolicyStatement({
+      actions: [
+        'ssm:GetParameter',
+        'ssm:GetParameters',
+      ],
+      resources: [
+        `arn:aws:ssm:${this.region}:${this.account}:parameter/pricofy/${props.environment}/maxmind-license-key`,
+      ],
+    }));
 
     // Grant permissions to manage Lambda Layers
     updaterFunction.addToRolePolicy(new iam.PolicyStatement({
