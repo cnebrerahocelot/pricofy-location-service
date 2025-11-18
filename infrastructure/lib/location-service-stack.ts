@@ -31,23 +31,26 @@ export class LocationServiceStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: LocationServiceStackProps) {
     super(scope, id, props);
 
-    // Reference MaxMind Layer by name (created by updater Lambda on first run)
-    // Layer name: pricofy-maxmind-geolite2-{env}
-    // The layer is created automatically by the updater Lambda
-    const layerName = `pricofy-maxmind-geolite2-${props.environment}`;
-    
-    // Get latest version of the Layer
-    // Note: Uses a Custom Resource to get latest version at deployment time
-    const maxMindLayer = lambda.LayerVersion.fromLayerVersionAttributes(
-      this,
-      'MaxMindLayer',
-      {
-        layerVersionArn: `arn:aws:lambda:${cdk.Stack.of(this).region}:${
-          cdk.Stack.of(this).account
-        }:layer:${layerName}:1`,
-        compatibleRuntimes: [lambda.Runtime.NODEJS_20_X],
-      }
-    );
+    // MaxMind Layer reference
+    // NOTE: On first deployment, the layer doesn't exist yet.
+    // The updater Lambda will create it on its first execution.
+    // After the layer is created, you need to:
+    // 1. Run the updater Lambda manually or wait for scheduled execution
+    // 2. Update this stack to include the layer ARN
+    // 
+    // For now, we deploy without the layer. The detect-location function
+    // will fail until the layer is created, but the other functions will work.
+    // 
+    // To add the layer after it's created, uncomment the following:
+    // const layerName = `pricofy-maxmind-geolite2-${props.environment}`;
+    // const maxMindLayer = lambda.LayerVersion.fromLayerVersionArn(
+    //   this,
+    //   'MaxMindLayer',
+    //   `arn:aws:lambda:${cdk.Stack.of(this).region}:${
+    //     cdk.Stack.of(this).account
+    //   }:layer:${layerName}:1`
+    // );
+    const maxMindLayer: lambda.ILayerVersion | undefined = undefined;
 
     // ===========================================
     // Lambda: detect-location (MaxMind)
@@ -59,7 +62,7 @@ export class LocationServiceStack extends cdk.Stack {
       runtime: lambda.Runtime.NODEJS_20_X,
       timeout: cdk.Duration.seconds(10),
       memorySize: 512, // Needs more memory for MaxMind DB
-      layers: [maxMindLayer],
+      layers: maxMindLayer ? [maxMindLayer] : undefined, // Layer may not exist on first deployment
       environment: {
         ENVIRONMENT: props.environment,
       },
