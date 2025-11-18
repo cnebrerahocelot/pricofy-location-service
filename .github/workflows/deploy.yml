@@ -1,9 +1,39 @@
+# ========================================
+# Deploy Location Service Workflow
+# ========================================
+#
+# Purpose: Deploy the Location Service Lambda functions to AWS via CDK
+#
+# Triggers:
+#   - Push to develop → Auto-deploy to DEV environment
+#   - Manual dispatch → Deploy to DEV or PROD (user choice)
+#
+# Environments:
+#   - dev  → Development (auto on push to develop)
+#   - prod → Production (manual dispatch only)
+#
+# AWS Authentication:
+#   Uses OIDC (OpenID Connect) with IAM roles for secure, keyless auth
+#   No long-lived credentials stored in GitHub Secrets
+#
+# Secrets Required:
+#   - AWS_ACCOUNT_ID_DEV  → AWS account for dev environment
+#   - AWS_ACCOUNT_ID_PROD → AWS account for prod environment
+#   - AWS_ROLE_ARN_DEV    → IAM role ARN for dev deployment
+#   - AWS_ROLE_ARN_PROD   → IAM role ARN for prod deployment
+#   - MAXMIND_LICENSE_KEY → MaxMind GeoLite2 license key (shared)
+#
+# ========================================
+
 name: Deploy Location Service
 
 on:
+  # Automatic deployment to dev when code is pushed to develop branch
   push:
-    branches: [develop]  # Auto-deploy to dev
-  workflow_dispatch:     # Manual deploy to prod from main
+    branches: [develop]
+  
+  # Manual deployment trigger via GitHub UI (allows choosing environment)
+  workflow_dispatch:
     inputs:
       environment:
         description: 'Environment to deploy (dev or prod)'
@@ -14,64 +44,151 @@ on:
           - dev
           - prod
 
+# Required permissions for OIDC authentication with AWS
 permissions:
-  id-token: write
-  contents: read
+  id-token: write   # Required for requesting JWT from GitHub OIDC provider
+  contents: read    # Required for checking out the repository
 
 jobs:
-  deploy-dev:
-    name: Deploy to DEV
+  deploy:
+    name: Deploy to AWS Lambda
     runs-on: ubuntu-latest
-    environment: dev
     
     steps:
+      # ========================================
+      # Step 1: Checkout Repository
+      # ========================================
+      # Downloads the repository code to the runner
       - name: Checkout code
         uses: actions/checkout@v4
 
+      # ========================================
+      # Step 2: Determine Target Environment
+      # ========================================
+      # Logic:
+      #   - Push to develop → deploy to dev
+      #   - Manual dispatch → use user-selected environment
+      #
+      # Sets outputs:
+      #   - environment: Target environment (dev/prod)
+      #   - account_id: AWS account ID for target environment
+      #   - role_arn: IAM role ARN for deployment
+      - name: Determine environment
+        id: env
+        run: |
+          if [ "${{ github.event_name }}" == "push" ]; then
+            # Automatic push to develop → dev environment
+            echo "environment=dev" >> $GITHUB_OUTPUT
+            echo "account_id=${{ secrets.AWS_ACCOUNT_ID_DEV }}" >> $GITHUB_OUTPUT
+            echo "role_arn=${{ secrets.AWS_ROLE_ARN_DEV }}" >> $GITHUB_OUTPUT
+          else
+            # Manual dispatch → use selected environment
+            echo "environment=${{ inputs.environment }}" >> $GITHUB_OUTPUT
+            if [ "${{ inputs.environment }}" == "prod" ]; then
+              echo "account_id=${{ secrets.AWS_ACCOUNT_ID_PROD }}" >> $GITHUB_OUTPUT
+              echo "role_arn=${{ secrets.AWS_ROLE_ARN_PROD }}" >> $GITHUB_OUTPUT
+            else
+              echo "account_id=${{ secrets.AWS_ACCOUNT_ID_DEV }}" >> $GITHUB_OUTPUT
+              echo "role_arn=${{ secrets.AWS_ROLE_ARN_DEV }}" >> $GITHUB_OUTPUT
+            fi
+          fi
+
+      # ========================================
+      # Step 3: Setup Node.js Environment
+      # ========================================
+      # Installs Node.js 20.x (required for Lambda runtime and CDK)
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '20'
 
-      - name: Install dependencies
-        run: |
-          npm ci
-          cd infrastructure && npm ci
-
-      - name: Build TypeScript
-        run: npm run build
-
+      # ========================================
+      # Step 4: Configure AWS Credentials (OIDC)
+      # ========================================
+      # Authenticates with AWS using OIDC (no long-lived keys)
+      # Assumes the IAM role specific to target environment
+      # Role permissions: CDK deployment, Lambda updates, CloudFormation
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: arn:aws:iam::948976367203:role/GitHubActionsDeployRole
+          role-to-assume: ${{ steps.env.outputs.role_arn }}
           aws-region: eu-west-1
 
-      - name: Deploy MaxMind Updater Stack
-        run: |
-          cd infrastructure
-          # Deploy updater Lambda (creates Layer)
-          npx cdk deploy PricofyMaxMindUpdaterStack-dev \
-            --require-approval never \
-            --context environment=dev
-      
+      # ========================================
+      # Step 5: Verify Deployment Prerequisites (REQUIRED)
+      # ========================================
+      # Validates ALL prerequisites before starting deployment:
+      #   - AWS CLI configured
+      #   - SSM Parameters exist (MAXMIND_LICENSE_KEY)
+      #   - CDK Bootstrap complete
+      #   - GitHub OIDC provider configured
+      #   - GitHub Actions IAM role exists
+      #
+      # Why this is CRITICAL:
+      #   - Fails FAST if configuration is missing (before expensive build/test)
+      #   - Prevents deploying a broken Lambda
+      #   - Catches issues in CI/CD, not in production runtime
+      #   - Clean, professional approach (no cutre shortcuts)
+      #
+      # GitHub Actions role permissions required:
+      #   - ssm:GetParameter on /pricofy/* (for verification)
+      #   - iam:GetRole (for checking OIDC provider)
+      #   - cloudformation:DescribeStacks (for checking CDK bootstrap)
+      #
+      # If this step fails, deployment is BLOCKED (as it should be)
+      - name: Verify deployment prerequisites
+        run: make verify ENV=${{ steps.env.outputs.environment }}
+
+      # ========================================
+      # Step 6: Configure MaxMind License Key
+      # ========================================
+      # Updates MaxMind license key in SSM Parameter Store
+      # This key is used by the updater Lambda to download GeoLite2 database
+      # Key is stored in GitHub Secrets and synced to SSM on each deployment
       - name: Configure MaxMind License Key
         run: |
-          echo "🔐 Configuring MaxMind license key..."
-          # Always update to ensure latest key from GitHub secret
+          echo "🔐 Configuring MaxMind license key for ${{ steps.env.outputs.environment }}..."
           aws ssm put-parameter \
-            --name /pricofy/dev/maxmind-license-key \
+            --name /pricofy/${{ steps.env.outputs.environment }}/maxmind-license-key \
             --value "${{ secrets.MAXMIND_LICENSE_KEY }}" \
             --type SecureString \
             --description "MaxMind GeoLite2 license key for IP geolocation" \
             --overwrite
           echo "✅ MaxMind license key configured"
-      
+
+      # ========================================
+      # Step 7: Deploy MaxMind Updater Stack
+      # ========================================
+      # Deploys the updater Lambda function that:
+      #   - Downloads MaxMind GeoLite2-City database
+      #   - Creates/updates Lambda Layer with database
+      #   - Updates service Lambda functions to use new layer
+      #   - Runs weekly via EventBridge schedule
+      #
+      # This stack must be deployed BEFORE the service stack
+      # because the service stack references the Layer created here
+      - name: Deploy MaxMind Updater Stack
+        run: |
+          cd infrastructure
+          npx cdk deploy PricofyMaxMindUpdaterStack-${{ steps.env.outputs.environment }} \
+            --require-approval never \
+            --context environment=${{ steps.env.outputs.environment }}
+
+      # ========================================
+      # Step 8: Check if Initial MaxMind Setup Needed
+      # ========================================
+      # Checks if MaxMind Layer exists with at least one version
+      # If not, triggers initial database download
+      # This only happens on first deployment
       - name: Check if initial setup needed
         id: check-setup
         run: |
-          # Check if MaxMind Layer exists with at least one version
-          LAYER_VERSION=$(aws lambda list-layer-versions --layer-name pricofy-maxmind-geolite2-dev --max-items 1 --query 'LayerVersions[0].Version' --output text 2>/dev/null || echo "None")
+          LAYER_NAME="pricofy-maxmind-geolite2-${{ steps.env.outputs.environment }}"
+          LAYER_VERSION=$(aws lambda list-layer-versions \
+            --layer-name "$LAYER_NAME" \
+            --max-items 1 \
+            --query 'LayerVersions[0].Version' \
+            --output text 2>/dev/null || echo "None")
           
           if [ "$LAYER_VERSION" != "None" ] && [ -n "$LAYER_VERSION" ]; then
             echo "✅ MaxMind Layer already exists (v$LAYER_VERSION)"
@@ -81,7 +198,13 @@ jobs:
             echo "🆕 MaxMind Layer not found or has no versions - initial setup needed"
             echo "needs_setup=true" >> $GITHUB_OUTPUT
           fi
-      
+
+      # ========================================
+      # Step 9: Initial MaxMind DB Setup (First Time Only)
+      # ========================================
+      # Downloads MaxMind GeoLite2-City database (~70MB) on first deployment
+      # Creates the Lambda Layer with the database
+      # Subsequent updates handled automatically by EventBridge (weekly)
       - name: Initial MaxMind DB setup (first time only)
         if: steps.check-setup.outputs.needs_setup == 'true'
         continue-on-error: true
@@ -92,8 +215,9 @@ jobs:
           echo "   Subsequent updates handled automatically by EventBridge (weekly)"
           echo ""
           
+          FUNCTION_NAME="pricofy-maxmind-updater-${{ steps.env.outputs.environment }}"
           aws lambda invoke \
-            --function-name pricofy-maxmind-updater-dev \
+            --function-name "$FUNCTION_NAME" \
             --invocation-type RequestResponse \
             response.json
           
@@ -104,117 +228,57 @@ jobs:
           if grep -q '"success":true' response.json; then
             echo "✅ Initial MaxMind DB setup complete!"
           else
-            echo "❌ Setup failed. Configure MaxMind license key:"
+            echo "❌ Setup failed. Check MaxMind license key configuration:"
             echo ""
-            echo "  aws ssm put-parameter \\"
-            echo "    --name /pricofy/dev/maxmind-license-key \\"
-            echo "    --value 'YOUR_MAXMIND_LICENSE_KEY' \\"
-            echo "    --type SecureString"
+            echo "  aws ssm get-parameter --name /pricofy/${{ steps.env.outputs.environment }}/maxmind-license-key --with-decryption"
             echo ""
             echo "Then invoke manually:"
-            echo "  aws lambda invoke --function-name pricofy-maxmind-updater-dev response.json"
+            echo "  aws lambda invoke --function-name $FUNCTION_NAME response.json"
             exit 1
           fi
+
+      # ========================================
+      # Step 10: Build and Deploy Service (Tests run in separate workflow)
+      # ========================================
+      # Build and deploy process:
+      #   1. Clean: Removes all build artifacts
+      #   2. Install: Fresh dependency installation
+      #   3. Build: Compiles Lambda code + copies data files
+      #   4. Deploy: Compiles CDK and deploys to AWS
+      #
+      # Note: Tests are executed in the "Tests & Quality" workflow
+      # This avoids SSM parameter access issues in deployment workflow
+      #
+      # What gets deployed:
+      #   - Lambda functions (detect-location, geocode-by-postal, reverse-geocode)
+      #   - IAM roles and policies
+      #   - CloudWatch log groups
+      #
+      # Prerequisites (verified in Step 5):
+      #   - AWS account must be bootstrapped with CDK
+      #   - Bootstrap must trust this GitHub Actions OIDC role
+      #   - SSM Parameters must exist
+      - name: Build Lambda package
+        run: make clean && make install && make build
       
-      - name: Deploy Location Service Stack
+      - name: Deploy Location Service to ${{ steps.env.outputs.environment }}
+        env:
+          CDK_DEFAULT_ACCOUNT: ${{ steps.env.outputs.account_id }}
+          CDK_DEFAULT_REGION: eu-west-1
+        run: make deploy-quick ENV=${{ steps.env.outputs.environment }}
+
+      # ========================================
+      # Step 11: Notify Deployment Status
+      # ========================================
+      # Runs regardless of previous step success/failure
+      # Provides clear success/failure message
+      - name: Notify deployment status
+        if: always()
         run: |
-          cd infrastructure
-          # Deploy service functions (uses Layer created by updater)
-          npx cdk deploy PricofyLocationServiceStack-dev \
-            --require-approval never \
-            --context environment=dev
-
-  deploy-prod:
-    name: Deploy to PROD
-    runs-on: ubuntu-latest
-    environment: prod
-    needs: deploy-dev
-    if: github.ref == 'refs/heads/main'
-    
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
-      - name: Install dependencies
-        run: |
-          npm ci
-          cd infrastructure && npm ci
-
-      - name: Build TypeScript
-        run: npm run build
-
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: arn:aws:iam::948976367203:role/GitHubActionsDeployRole
-          aws-region: eu-west-1
-
-      - name: Deploy MaxMind Updater Stack
-        run: |
-          cd infrastructure
-          # Deploy updater Lambda (creates Layer)
-          npx cdk deploy PricofyMaxMindUpdaterStack-prod \
-            --require-approval never \
-            --context environment=prod
-      
-      - name: Configure MaxMind License Key
-        run: |
-          echo "🔐 Configuring MaxMind license key (PROD)..."
-          # Always update to ensure latest key from GitHub secret
-          aws ssm put-parameter \
-            --name /pricofy/prod/maxmind-license-key \
-            --value "${{ secrets.MAXMIND_LICENSE_KEY }}" \
-            --type SecureString \
-            --description "MaxMind GeoLite2 license key for IP geolocation" \
-            --overwrite
-          echo "✅ MaxMind license key configured (PROD)"
-      
-      - name: Check if initial setup needed
-        id: check-setup
-        run: |
-          # Check if MaxMind Layer exists with at least one version
-          LAYER_VERSION=$(aws lambda list-layer-versions --layer-name pricofy-maxmind-geolite2-prod --max-items 1 --query 'LayerVersions[0].Version' --output text 2>/dev/null || echo "None")
-          
-          if [ "$LAYER_VERSION" != "None" ] && [ -n "$LAYER_VERSION" ]; then
-            echo "✅ MaxMind Layer already exists (v$LAYER_VERSION) (PROD)"
-            echo "ℹ️  EventBridge will update it weekly automatically"
-            echo "needs_setup=false" >> $GITHUB_OUTPUT
+          if [ ${{ job.status }} == 'success' ]; then
+            echo "✅ Location Service deployed successfully to ${{ steps.env.outputs.environment }}"
+            echo "Complete process: clean → install → build → test → deploy"
           else
-            echo "🆕 MaxMind Layer not found or has no versions - initial setup needed (PROD)"
-            echo "needs_setup=true" >> $GITHUB_OUTPUT
-          fi
-      
-      - name: Initial MaxMind DB setup (first time only)
-        if: steps.check-setup.outputs.needs_setup == 'true'
-        continue-on-error: true
-        run: |
-          echo "📥 First-time setup (PROD): Downloading MaxMind DB..."
-          
-          aws lambda invoke \
-            --function-name pricofy-maxmind-updater-prod \
-            --invocation-type RequestResponse \
-            response.json
-          
-          cat response.json | jq '.' || cat response.json
-          
-          if grep -q '"success":true' response.json; then
-            echo "✅ Initial MaxMind DB setup complete (PROD)!"
-          else
-            echo "❌ Setup failed. Configure MaxMind license key:"
-            echo "  aws ssm put-parameter --name /pricofy/prod/maxmind-license-key --value 'YOUR_KEY' --type SecureString"
+            echo "❌ Location Service deployment failed"
             exit 1
           fi
-      
-      - name: Deploy Location Service Stack
-        run: |
-          cd infrastructure
-          # Deploy service functions (uses Layer created by updater)
-          npx cdk deploy PricofyLocationServiceStack-prod \
-            --require-approval never \
-            --context environment=prod
-

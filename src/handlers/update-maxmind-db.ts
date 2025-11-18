@@ -35,6 +35,7 @@ import * as path from 'path';
 import * as os from 'os';
 import * as child_process from 'child_process';
 import { promisify } from 'util';
+import { Logger } from '../utils/logger';
 
 const exec = promisify(child_process.exec);
 
@@ -71,7 +72,7 @@ async function getMaxMindLicenseKey(): Promise<string> {
 
     return key;
   } catch (error) {
-    console.error('❌ Error getting MaxMind license key from SSM:', error);
+    Logger.error('MaxMindUpdater', 'Failed to get license key from SSM', error);
     throw error;
   }
 }
@@ -83,7 +84,7 @@ async function downloadMaxMindDB(licenseKey: string, tmpDir: string): Promise<st
   const url = `https://download.maxmind.com/app/geoip_download?edition_id=GeoLite2-City&license_key=${licenseKey}&suffix=tar.gz`;
   const tarPath = path.join(tmpDir, 'GeoLite2-City.tar.gz');
 
-  console.log('📥 Downloading GeoLite2-City database...');
+  Logger.info('MaxMindUpdater', 'Downloading GeoLite2-City database', { url });
 
   try {
     const response = await axios.get(url, {
@@ -100,10 +101,11 @@ async function downloadMaxMindDB(licenseKey: string, tmpDir: string): Promise<st
     });
 
     const stats = fs.statSync(tarPath);
-    console.log(`✅ Downloaded ${(stats.size / 1024 / 1024).toFixed(2)} MB`);
+    const sizeMB = (stats.size / 1024 / 1024).toFixed(2);
+    Logger.info('MaxMindUpdater', 'Database downloaded successfully', { sizeMB });
 
     // Extract tar.gz
-    console.log('📦 Extracting archive...');
+    Logger.debug('MaxMindUpdater', 'Extracting archive', { tarPath });
     await exec(`tar -xzf ${tarPath} -C ${tmpDir}`);
 
     // Find .mmdb file
@@ -114,11 +116,11 @@ async function downloadMaxMindDB(licenseKey: string, tmpDir: string): Promise<st
       throw new Error('GeoLite2-City.mmdb not found in extracted archive');
     }
 
-    console.log(`✅ Extracted to: ${mmdbPath}`);
+    Logger.info('MaxMindUpdater', 'Archive extracted successfully', { mmdbPath });
     return mmdbPath;
 
   } catch (error) {
-    console.error('❌ Error downloading MaxMind DB:', error);
+    Logger.error('MaxMindUpdater', 'Failed to download MaxMind DB', error);
     throw error;
   }
 }
@@ -131,25 +133,26 @@ async function createLayerZip(mmdbPath: string, tmpDir: string): Promise<string>
   const nodejsDir = path.join(layerDir, 'nodejs');
   const zipPath = path.join(tmpDir, 'maxmind-layer.zip');
 
-  console.log('📦 Creating Lambda Layer structure...');
+  Logger.info('MaxMindUpdater', 'Creating Lambda Layer structure', { layerDir });
 
   // Create structure
   fs.mkdirSync(nodejsDir, { recursive: true });
 
   // Copy .mmdb file
   fs.copyFileSync(mmdbPath, path.join(nodejsDir, 'GeoLite2-City.mmdb'));
-  console.log('✅ Copied .mmdb file');
+  Logger.debug('MaxMindUpdater', 'Copied .mmdb file', { mmdbPath, target: nodejsDir });
 
   // Install @maxmind/geoip2-node
-  console.log('📥 Installing @maxmind/geoip2-node...');
+  Logger.debug('MaxMindUpdater', 'Installing @maxmind/geoip2-node', { nodejsDir });
   await exec(`cd ${nodejsDir} && npm init -y && npm install @maxmind/geoip2-node --save --production`);
 
   // Create zip
-  console.log('🗜️  Creating zip...');
+  Logger.debug('MaxMindUpdater', 'Creating zip archive', { zipPath });
   await exec(`cd ${layerDir} && zip -r ${zipPath} nodejs/ -q`);
 
   const stats = fs.statSync(zipPath);
-  console.log(`✅ Layer created: ${(stats.size / 1024 / 1024).toFixed(2)} MB`);
+  const sizeMB = (stats.size / 1024 / 1024).toFixed(2);
+  Logger.info('MaxMindUpdater', 'Layer zip created successfully', { sizeMB, zipPath });
 
   return zipPath;
 }
@@ -158,7 +161,7 @@ async function createLayerZip(mmdbPath: string, tmpDir: string): Promise<string>
  * Publish new Lambda Layer version
  */
 async function publishNewLayerVersion(zipPath: string): Promise<number> {
-  console.log('🚀 Publishing new Lambda Layer version...');
+  Logger.info('MaxMindUpdater', 'Publishing new Lambda Layer version', { layerName: LAYER_NAME });
 
   try {
     const zipContent = fs.readFileSync(zipPath);
@@ -173,13 +176,15 @@ async function publishNewLayerVersion(zipPath: string): Promise<number> {
     }));
 
     const version = response.Version!;
-    console.log(`✅ Published Layer version: ${version}`);
-    console.log(`   Layer ARN: ${response.LayerVersionArn}`);
+    Logger.info('MaxMindUpdater', 'Layer version published successfully', {
+      version,
+      layerArn: response.LayerVersionArn,
+    });
 
     return version;
 
   } catch (error) {
-    console.error('❌ Error publishing Layer:', error);
+    Logger.error('MaxMindUpdater', 'Failed to publish Layer version', error, { layerName: LAYER_NAME });
     throw error;
   }
 }
@@ -197,19 +202,19 @@ async function getLatestLayerVersion(): Promise<number | null> {
 
     if (response.LayerVersions && response.LayerVersions.length > 0) {
       const latestVersion = response.LayerVersions[0].Version || 0;
-      console.log(`✅ Layer exists, latest version: ${latestVersion}`);
+      Logger.info('MaxMindUpdater', 'Layer exists', { layerName: LAYER_NAME, latestVersion });
       return latestVersion;
     }
 
-    console.log(`ℹ️  Layer does not exist yet (initial setup)`);
+    Logger.info('MaxMindUpdater', 'Layer does not exist yet (initial setup)', { layerName: LAYER_NAME });
     return null;
 
   } catch (error: any) {
     if (error.name === 'ResourceNotFoundException') {
-      console.log(`ℹ️  Layer does not exist yet (initial setup)`);
+      Logger.info('MaxMindUpdater', 'Layer does not exist yet (initial setup)', { layerName: LAYER_NAME });
       return null;
     }
-    console.error('❌ Error checking Layer existence:', error);
+    Logger.error('MaxMindUpdater', 'Failed to check Layer existence', error, { layerName: LAYER_NAME });
     throw error;
   }
 }
@@ -219,7 +224,10 @@ async function getLatestLayerVersion(): Promise<number | null> {
  * Smart: Skips if function doesn't exist yet (initial CDK deployment)
  */
 async function updateFunctionLayer(newLayerVersion: number): Promise<number | null> {
-  console.log(`🔄 Updating function ${FUNCTION_NAME} to use Layer v${newLayerVersion}...`);
+  Logger.info('MaxMindUpdater', 'Updating function to use new Layer version', {
+    functionName: FUNCTION_NAME,
+    newLayerVersion,
+  });
 
   try {
     // Check if function exists
@@ -231,7 +239,10 @@ async function updateFunctionLayer(newLayerVersion: number): Promise<number | nu
     const oldLayerArn = currentLayers.find(l => l.Arn?.includes(LAYER_NAME))?.Arn;
     const oldVersion = oldLayerArn ? parseInt(oldLayerArn.split(':').pop() || '0') : null;
 
-    console.log(`   Current Layer version: ${oldVersion || 'none'}`);
+    Logger.debug('MaxMindUpdater', 'Current function configuration', {
+      functionName: FUNCTION_NAME,
+      currentLayerVersion: oldVersion || 'none',
+    });
 
     // Build new Layer ARN with new version
     const newLayerArn = oldLayerArn
@@ -247,16 +258,25 @@ async function updateFunctionLayer(newLayerVersion: number): Promise<number | nu
       ],
     }));
 
-    console.log(`✅ Function updated to Layer v${newLayerVersion}`);
+    Logger.info('MaxMindUpdater', 'Function updated to new Layer version', {
+      functionName: FUNCTION_NAME,
+      newLayerVersion,
+      oldVersion,
+    });
     return oldVersion;
 
   } catch (error: any) {
     if (error.name === 'ResourceNotFoundException') {
-      console.log(`ℹ️  Function ${FUNCTION_NAME} does not exist yet (will be created by CDK)`);
-      console.log(`   Layer is ready for CDK to reference`);
+      Logger.info('MaxMindUpdater', 'Function does not exist yet (will be created by CDK)', {
+        functionName: FUNCTION_NAME,
+        layerVersion: newLayerVersion,
+      });
       return null;
     }
-    console.error('❌ Error updating function:', error);
+    Logger.error('MaxMindUpdater', 'Failed to update function Layer', error, {
+      functionName: FUNCTION_NAME,
+      newLayerVersion,
+    });
     throw error;
   }
 }
@@ -266,10 +286,11 @@ async function updateFunctionLayer(newLayerVersion: number): Promise<number | nu
  * Triggered by EventBridge scheduled rule (monthly)
  */
 export async function handler(): Promise<UpdateResult> {
-  console.log('🔄 [MaxMind DB Update] Starting update process...');
-  console.log(`   Environment: ${ENVIRONMENT}`);
-  console.log(`   Layer: ${LAYER_NAME}`);
-  console.log(`   Function: ${FUNCTION_NAME}`);
+  Logger.info('MaxMindUpdater', 'Starting update process', {
+    environment: ENVIRONMENT,
+    layerName: LAYER_NAME,
+    functionName: FUNCTION_NAME,
+  });
 
   const tmpDir = path.join(os.tmpdir(), `maxmind-update-${Date.now()}`);
   fs.mkdirSync(tmpDir, { recursive: true });
@@ -280,9 +301,12 @@ export async function handler(): Promise<UpdateResult> {
     const isInitialSetup = existingLayerVersion === null;
 
     if (isInitialSetup) {
-      console.log('🆕 [MaxMind DB Setup] Initial setup detected');
+      Logger.info('MaxMindUpdater', 'Initial setup detected', { layerName: LAYER_NAME });
     } else {
-      console.log(`🔄 [MaxMind DB Update] Updating from Layer v${existingLayerVersion}`);
+      Logger.info('MaxMindUpdater', 'Updating existing Layer', {
+        layerName: LAYER_NAME,
+        existingVersion: existingLayerVersion,
+      });
     }
 
     // 1. Get MaxMind license key from SSM
@@ -310,20 +334,24 @@ export async function handler(): Promise<UpdateResult> {
       isInitialSetup,
     };
 
-    console.log(`✅ [MaxMind DB ${isInitialSetup ? 'Setup' : 'Update'}] Complete!`);
-    if (!isInitialSetup) {
-      console.log(`   Old Layer version: ${oldLayerVersion}`);
-    }
-    console.log(`   New Layer version: ${newLayerVersion}`);
+    Logger.info('MaxMindUpdater', `${isInitialSetup ? 'Initial setup' : 'Update'} complete`, {
+      isInitialSetup,
+      newLayerVersion,
+      oldLayerVersion,
+      layerName: LAYER_NAME,
+    });
     
     if (isInitialSetup) {
-      console.log('ℹ️  Next step: Deploy LocationServiceStack to create functions');
+      Logger.info('MaxMindUpdater', 'Next step: Deploy LocationServiceStack to create functions');
     }
 
     return result;
 
   } catch (error: any) {
-    console.error('❌ [MaxMind DB Update] Failed:', error);
+    Logger.error('MaxMindUpdater', 'Update process failed', error, {
+      environment: ENVIRONMENT,
+      layerName: LAYER_NAME,
+    });
 
     return {
       success: false,
@@ -335,9 +363,9 @@ export async function handler(): Promise<UpdateResult> {
     // Cleanup temp directory
     try {
       fs.rmSync(tmpDir, { recursive: true, force: true });
-      console.log('🧹 Cleaned up temporary files');
+      Logger.debug('MaxMindUpdater', 'Cleaned up temporary files', { tmpDir });
     } catch (e) {
-      console.warn('⚠️  Failed to cleanup temp dir:', e);
+      Logger.warn('MaxMindUpdater', 'Failed to cleanup temp directory', { tmpDir, error: e });
     }
   }
 }

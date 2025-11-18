@@ -1,82 +1,43 @@
 /**
  * Reverse Geocode Handler
- * 
+ *
+ * @description
+ * Lambda handler for reverse geocoding (GPS coordinates → postal code).
  * Converts GPS coordinates to nearest Spanish postal code.
- * Uses Haversine distance to find closest match in static database.
- * 
- * Features:
+ *
+ * **Features:**
  * - Unlimited requests (no external API)
- * - ~10-20ms latency (52K distance calculations)
+ * - ~10-20ms latency (Haversine search through 11K postal codes)
  * - Precision ±1km (sufficient for distance calculations)
  * - No external dependencies
- * 
- * Use case:
+ *
+ * **Use case:**
  * Mobile GPS → This handler → Postal code + municipality
- * 
- * Performance:
+ *
+ * **Performance:**
  * - Brute force search through 11K postal codes
  * - Each iteration: ~1-2 microseconds
  * - Total: ~10-20ms (acceptable for mobile UX)
+ *
+ * @module handlers/reverse-geocode
  */
 
-import type { LambdaEvent, LambdaResponse } from '../lib/types';
-import { getJsonHeaders } from '../lib/cors';
-import * as path from 'path';
-import * as fs from 'fs';
-
-interface PostalData {
-  lat: number;
-  lon: number;
-  municipio: string;
-  provincia: string;
-}
-
-// Load postal codes JSON (singleton for Lambda container reuse)
-let codes: Record<string, PostalData> | null = null;
-
-function getCodes(): Record<string, PostalData> {
-  if (!codes) {
-    const jsonPath = path.join(__dirname, '../data/postal-codes-es.json');
-    const jsonContent = fs.readFileSync(jsonPath, 'utf-8');
-    const parsed = JSON.parse(jsonContent) as Record<string, PostalData>;
-    codes = parsed;
-    console.log(`✅ [Reverse Geocode] Loaded ${Object.keys(parsed).length} postal codes`);
-  }
-  return codes!;
-}
-
-/**
- * Calculate distance between two coordinates using Haversine formula
- * Returns distance in kilometers
- */
-function calculateDistance(
-  lat1: number,
-  lon1: number,
-  lat2: number,
-  lon2: number
-): number {
-  const R = 6371; // Earth radius in kilometers
-  
-  const dLat = (lat2 - lat1) * (Math.PI / 180);
-  const dLon = (lon2 - lon1) * (Math.PI / 180);
-  
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos(lat1 * (Math.PI / 180)) *
-    Math.cos(lat2 * (Math.PI / 180)) *
-    Math.sin(dLon / 2) * Math.sin(dLon / 2);
-  
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  
-  return R * c;
-}
+import { PostalCodeService } from '../services/postal-code-service';
+import { Logger } from '../utils/logger';
+import { getJsonHeaders } from '../utils/cors';
+import { LambdaEvent, LambdaResponse } from '../types';
+import {
+  InvalidCoordinatesError,
+  PostalCodeNotFoundError,
+} from '../types/errors';
 
 /**
  * Lambda handler for reverse geocoding
- * 
+ *
+ * @description
  * POST /reverse-geocode
  * Body: { lat: 40.4168, lon: -3.7038 }
- * 
+ *
  * Response:
  * {
  *   success: true,
@@ -87,76 +48,47 @@ function calculateDistance(
  *   coords: { lat: 40.4168, lon: -3.7038 },
  *   distance: 0.5 // km to nearest postal code
  * }
+ *
+ * @param {LambdaEvent} event - Lambda event
+ * @returns {Promise<LambdaResponse>} Lambda response
  */
 export async function handler(event: LambdaEvent): Promise<LambdaResponse> {
-  console.log('🔄 [Reverse Geocode] Processing request');
+  Logger.info('ReverseGeocode', 'Processing request');
+
+  const postalCodeService = new PostalCodeService();
 
   try {
-    // Parse input
-    const body = typeof event.body === 'string' 
-      ? JSON.parse(event.body) 
-      : event;
-    
-    const { lat, lon } = body;
+    const result = await postalCodeService.reverseGeocode(event);
 
-    // Validation
-    if (!lat || !lon) {
-      console.warn('⚠️ [Reverse Geocode] Missing lat or lon');
+    Logger.info('ReverseGeocode', 'Reverse geocoding successful', {
+      postalCode: result.postalCode,
+      municipio: result.city,
+      provincia: result.provincia,
+      distance: result.distance,
+    });
+
+    return {
+      statusCode: 200,
+      headers: getJsonHeaders(event.headers?.origin),
+      body: JSON.stringify(result),
+    };
+  } catch (error: unknown) {
+    Logger.error('ReverseGeocode', 'Reverse geocoding failed', error);
+
+    // Handle invalid coordinates
+    if (error instanceof InvalidCoordinatesError) {
       return {
         statusCode: 400,
         headers: getJsonHeaders(event.headers?.origin),
         body: JSON.stringify({
           success: false,
-          error: 'lat and lon are required',
+          error: error.message,
         }),
       };
     }
 
-    const latitude = parseFloat(lat);
-    const longitude = parseFloat(lon);
-
-    if (isNaN(latitude) || isNaN(longitude)) {
-      console.warn('⚠️ [Reverse Geocode] Invalid coordinates');
-      return {
-        statusCode: 400,
-        headers: getJsonHeaders(event.headers?.origin),
-        body: JSON.stringify({
-          success: false,
-          error: 'Invalid coordinates',
-        }),
-      };
-    }
-
-    console.log(`🌍 [Reverse Geocode] Coords: ${latitude}, ${longitude}`);
-
-    // Load postal codes
-    const codes = getCodes();
-    
-    // Find nearest postal code (brute force)
-    const startTime = Date.now();
-    let nearest: any = null;
-    let minDistance = Infinity;
-    
-    for (const [postalCode, data] of Object.entries(codes)) {
-      const dist = calculateDistance(latitude, longitude, data.lat, data.lon);
-      
-      if (dist < minDistance) {
-        minDistance = dist;
-        nearest = {
-          postalCode,
-          municipio: data.municipio,
-          provincia: data.provincia,
-          lat: data.lat,
-          lon: data.lon,
-          distance: dist,
-        };
-      }
-    }
-
-    const elapsed = Date.now() - startTime;
-    
-    if (!nearest) {
-      console.error('❌ [Reverse Geocode] No postal code found (should never happen)');
+    // Handle not found (should never happen, but handle gracefully)
+    if (error instanceof PostalCodeNotFoundError) {
       return {
         statusCode: 404,
         headers: getJsonHeaders(event.headers?.origin),
@@ -167,42 +99,16 @@ export async function handler(event: LambdaEvent): Promise<LambdaResponse> {
       };
     }
 
-    console.log(
-      `✅ [Reverse Geocode] Found: ${nearest.postalCode} ` +
-      `(${nearest.municipio}, ${nearest.provincia}) ` +
-      `distance: ${minDistance.toFixed(2)} km, ` +
-      `time: ${elapsed}ms`
-    );
-
-    return {
-      statusCode: 200,
-      headers: getJsonHeaders(event.headers?.origin),
-      body: JSON.stringify({
-        success: true,
-        city: nearest.municipio,
-        postalCode: nearest.postalCode,
-        provincia: nearest.provincia,
-        country: 'España',
-        coords: {
-          lat: nearest.lat,
-          lon: nearest.lon,
-        },
-        distance: Math.round(minDistance * 1000) / 1000, // km with 3 decimals
-      }),
-    };
-
-  } catch (error: any) {
-    console.error('❌ [Reverse Geocode] Error:', error);
-
+    // Handle other errors
+    const isDev = process.env.ENVIRONMENT === 'dev';
     return {
       statusCode: 500,
       headers: getJsonHeaders(event.headers?.origin),
       body: JSON.stringify({
         success: false,
         error: 'Reverse geocoding failed',
-        details: process.env.ENVIRONMENT === 'dev' ? error.message : undefined,
+        details: isDev && error instanceof Error ? error.message : undefined,
       }),
     };
   }
 }
-

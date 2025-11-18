@@ -10,11 +10,10 @@ export interface LocationServiceStackProps extends cdk.StackProps {
 /**
  * Pricofy Location Service Stack
  * 
- * Provides four Lambda functions:
+ * Provides three Lambda functions:
  * 1. detect-location: IP → city/country/coords (MaxMind)
- * 2. geocode: text → coords (Nominatim) - DEPRECATED, usar geocode-by-postal
- * 3. geocode-by-postal: CP/municipio → coords (BD estática)
- * 4. reverse-geocode: GPS coords → CP más cercano (BD estática)
+ * 2. geocode-by-postal: CP/municipio → coords (BD estática)
+ * 3. reverse-geocode: GPS coords → CP más cercano (BD estática)
  * 
  * All functions are PRIVATE (no Function URLs, no API Gateway).
  * Only invokable by pricofy-api via IAM role.
@@ -26,7 +25,6 @@ export interface LocationServiceStackProps extends cdk.StackProps {
  */
 export class LocationServiceStack extends cdk.Stack {
   public readonly detectLocationFunction: lambda.Function;
-  public readonly geocodeFunction: lambda.Function;
   public readonly geocodeByPostalFunction: lambda.Function;
   public readonly reverseGeocodeFunction: lambda.Function;
 
@@ -56,8 +54,8 @@ export class LocationServiceStack extends cdk.Stack {
     // ===========================================
     
     this.detectLocationFunction = new lambda.Function(this, 'DetectLocationFunction', {
-      code: lambda.Code.fromAsset(path.join(__dirname, '../../dist/handlers')),
-      handler: 'detect-location.handler',
+      code: lambda.Code.fromAsset(path.join(__dirname, '../../dist')),
+      handler: 'handlers/detect-location.handler',
       runtime: lambda.Runtime.NODEJS_20_X,
       timeout: cdk.Duration.seconds(10),
       memorySize: 512, // Needs more memory for MaxMind DB
@@ -70,29 +68,12 @@ export class LocationServiceStack extends cdk.Stack {
     });
 
     // ===========================================
-    // Lambda: geocode (Nominatim) - DEPRECATED
-    // ===========================================
-    
-    this.geocodeFunction = new lambda.Function(this, 'GeocodeFunction', {
-      code: lambda.Code.fromAsset(path.join(__dirname, '../../dist/handlers')),
-      handler: 'geocode.handler',
-      runtime: lambda.Runtime.NODEJS_20_X,
-      timeout: cdk.Duration.seconds(15),
-      memorySize: 256,
-      environment: {
-        ENVIRONMENT: props.environment,
-      },
-      description: 'Geocode text location to coordinates using Nominatim (DEPRECATED)',
-      functionName: `pricofy-location-geocode-${props.environment}`,
-    });
-
-    // ===========================================
     // Lambda: geocode-by-postal (BD estática)
     // ===========================================
     
     this.geocodeByPostalFunction = new lambda.Function(this, 'GeocodeByPostalFunction', {
-      code: lambda.Code.fromAsset(path.join(__dirname, '../../dist/handlers')),
-      handler: 'geocode-by-postal.handler',
+      code: lambda.Code.fromAsset(path.join(__dirname, '../../dist')),
+      handler: 'handlers/geocode-by-postal.handler',
       runtime: lambda.Runtime.NODEJS_20_X,
       timeout: cdk.Duration.seconds(5),
       memorySize: 512, // Need memory for 5MB JSON
@@ -108,8 +89,8 @@ export class LocationServiceStack extends cdk.Stack {
     // ===========================================
     
     this.reverseGeocodeFunction = new lambda.Function(this, 'ReverseGeocodeFunction', {
-      code: lambda.Code.fromAsset(path.join(__dirname, '../../dist/handlers')),
-      handler: 'reverse-geocode.handler',
+      code: lambda.Code.fromAsset(path.join(__dirname, '../../dist')),
+      handler: 'handlers/reverse-geocode.handler',
       runtime: lambda.Runtime.NODEJS_20_X,
       timeout: cdk.Duration.seconds(5),
       memorySize: 512, // Need memory for 5MB JSON + Haversine calculations
@@ -134,18 +115,6 @@ export class LocationServiceStack extends cdk.Stack {
       value: this.detectLocationFunction.functionName,
       exportName: `Pricofy-DetectLocationName-${props.environment}`,
       description: 'Name of detect-location Lambda function',
-    });
-
-    new cdk.CfnOutput(this, 'GeocodeArn', {
-      value: this.geocodeFunction.functionArn,
-      exportName: `Pricofy-GeocodeArn-${props.environment}`,
-      description: 'ARN of geocode Lambda function',
-    });
-
-    new cdk.CfnOutput(this, 'GeocodeName', {
-      value: this.geocodeFunction.functionName,
-      exportName: `Pricofy-GeocodeName-${props.environment}`,
-      description: 'Name of geocode Lambda function',
     });
 
     new cdk.CfnOutput(this, 'GeocodeByPostalArn', {
