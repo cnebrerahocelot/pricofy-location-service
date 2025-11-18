@@ -18,7 +18,6 @@ describe('Location Service Stack', () => {
     const dummyDir = path.join(__dirname, '../../dist/handlers');
     fs.mkdirSync(dummyDir, { recursive: true });
     fs.writeFileSync(path.join(dummyDir, 'detect-location.js'), 'dummy');
-    fs.writeFileSync(path.join(dummyDir, 'geocode.js'), 'dummy');
     fs.writeFileSync(path.join(dummyDir, 'geocode-by-postal.js'), 'dummy');
     fs.writeFileSync(path.join(dummyDir, 'reverse-geocode.js'), 'dummy');
     
@@ -31,7 +30,9 @@ describe('Location Service Stack', () => {
   });
 
   it('should create Lambda functions', () => {
-    template.resourceCountIs('AWS::Lambda::Function', 4);
+    // 3 service functions: detect-location, geocode-by-postal, reverse-geocode
+    // (geocode handler was removed - deprecated)
+    template.resourceCountIs('AWS::Lambda::Function', 3);
   });
 
   it('should configure Lambda with Layer', () => {
